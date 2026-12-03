@@ -22,6 +22,116 @@
     </div>
   </dl>
 
+  {{- if .AlgorithmStats.Available}}
+  <section class="uvy-panel" aria-labelledby="algorithm-stats-title">
+    <div class="uvy-panel__header">
+      <h2 id="algorithm-stats-title">Active key algorithms</h2>
+      {{- if eq .AlgorithmStats.PostQuantumKeys 0}}
+      <span class="uvy-status uvy-status--info">0 post-quantum keys observed</span>
+      {{- else}}
+      <span class="uvy-status uvy-status--ok">{{.AlgorithmStats.PostQuantumServices}} post-quantum {{if eq .AlgorithmStats.PostQuantumServices 1}}service{{else}}services{{end}}</span>
+      {{- end}}
+    </div>
+    <p>Observed across <strong>{{.AlgorithmStats.ServicesWithActiveKeys}}</strong> services with active keys in successful latest JWKS crawls (<strong>{{.AlgorithmStats.ActiveKeyCountFormatted}}</strong> active keys; {{.AlgorithmStats.RetiredKeyCountFormatted}} retired keys excluded). Because <strong>{{.AlgorithmStats.MultiFamilyServices}}</strong> services publish active keys from more than one family, service shares sum to more than 100%.</p>
+
+    <h3 class="alg-stats-subheading">Key families</h3>
+    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Active key family distribution" tabindex="0">
+      <table class="alg-stats-table uvy-table--comparison">
+        <caption class="sr-only">Distribution of active JWKS keys and services by cryptographic key family</caption>
+        <thead>
+          <tr>
+            <th scope="col">Key family</th>
+            <th scope="col" class="alg-share-col">Services</th>
+            <th scope="col" class="num">Active keys</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .AlgorithmStats.KeyFamilies}}
+          <tr{{if .IsPostQuantum}} class="alg-row-pqc"{{end}}>
+            <th scope="row">
+              <div class="alg-label-cell">
+                <span class="uvy-badge">{{.Code}}</span>
+                <span class="alg-label-text">{{.Label}}</span>
+              </div>
+              {{- if .Detail}}
+              <div class="alg-detail">{{.Detail}}</div>
+              {{- end}}
+            </th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
+                <span class="alg-metric-pct">{{.ServicePercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill{{if .IsPostQuantum}} alg-bar-fill--pqc{{end}}" style="width:{{.ServiceBarPct}}"></div>
+              </div>
+            </td>
+            <td class="num alg-keys-cell">
+              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
+              <span class="alg-metric-pct">{{.KeyPercent}}</span>
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+
+    {{- if .AlgorithmStats.Algorithms}}
+    <h3 class="alg-stats-subheading">Declared algorithms</h3>
+    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Active declared algorithm distribution" tabindex="0">
+      <table class="alg-stats-table uvy-table--comparison">
+        <caption class="sr-only">Distribution of active JWKS keys and services by declared alg field</caption>
+        <thead>
+          <tr>
+            <th scope="col">Algorithm</th>
+            <th scope="col" class="alg-share-col">Services</th>
+            <th scope="col" class="num">Active keys</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .AlgorithmStats.Algorithms}}
+          <tr>
+            <th scope="row">
+              {{- if .Code}}
+              <span class="uvy-badge">{{.Code}}</span>
+              {{- else}}
+              <span class="alg-label-text">{{.Label}}</span>
+              {{- end}}
+              {{- if .Detail}}
+              <div class="alg-detail">{{.Detail}}</div>
+              {{- end}}
+            </th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
+                <span class="alg-metric-pct">{{.ServicePercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill" style="width:{{.ServiceBarPct}}"></div>
+              </div>
+            </td>
+            <td class="num alg-keys-cell">
+              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
+              <span class="alg-metric-pct">{{.KeyPercent}}</span>
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    {{- end}}
+
+    <div class="pqc-callout">
+      {{- if eq .AlgorithmStats.PostQuantumKeys 0}}
+      <p><strong>No post-quantum algorithms observed.</strong> Every active public key in this snapshot uses a classical family (RSA, EC, or OKP), which does not provide post-quantum security regardless of key size.</p>
+      <p class="uvy-hint">For JOSE, <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener noreferrer">RFC 9964</a> defines the <code>AKP</code> key type and <code>ML-DSA-44</code>/<code>65</code>/<code>87</code> algorithms, while <a href="https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf" target="_blank" rel="noopener noreferrer">NIST IR 8547</a> targets deprecating quantum-vulnerable signatures after 2030 and disallowing them after 2035. An absence of published post-quantum JWKS keys reflects only public token-verification keys today and does not indicate whether a service has internal migration plans or post-quantum TLS support.</p>
+      {{- else}}
+      <p><strong>Post-quantum keys observed.</strong> {{.AlgorithmStats.PostQuantumServices}} {{if eq .AlgorithmStats.PostQuantumServices 1}}service publishes{{else}}services publish{{end}} {{.AlgorithmStats.PostQuantumKeys}} active post-quantum {{if eq .AlgorithmStats.PostQuantumKeys 1}}key{{else}}keys{{end}} (such as <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener noreferrer">RFC 9964</a> ML-DSA / <code>AKP</code> or SLH-DSA).</p>
+      {{- end}}
+    </div>
+  </section>
+  {{- end}}
+
   <section class="uvy-panel" aria-labelledby="purpose-title">
     <div class="uvy-panel__header">
       <h2 id="purpose-title">Catalog purpose</h2>
