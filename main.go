@@ -60,6 +60,9 @@ type KeyFile struct {
 	// For EC
 	X string `json:"x,omitempty"`
 	Y string `json:"y,omitempty"`
+
+	// For AKP (RFC 9964 post-quantum keys such as ML-DSA)
+	Pub string `json:"pub,omitempty"`
 }
 
 // Service represents a JWKS service.
@@ -112,12 +115,53 @@ type ServicePageData struct {
 	ProviderEvidenceRows  []ProviderEvidenceRow
 }
 
+// DistributionRow represents one row in a key family or algorithm distribution table.
+type DistributionRow struct {
+	Label                 string
+	Code                  string
+	Detail                string
+	ServiceCount          int
+	ServiceCountFormatted string
+	ServicePercent        string
+	ServiceBarPct         string
+	KeyCount              int
+	KeyCountFormatted     string
+	KeyPercent            string
+	IsPostQuantum         bool
+}
+
+// AlgorithmStats holds high-level active key and algorithm statistics from jwks-observer.
+type AlgorithmStats struct {
+	Available                bool
+	TotalServices            int
+	SuccessfulCrawls         int
+	ServicesWithActiveKeys   int
+	MultiFamilyServices      int
+	ActiveKeyCount           int
+	ActiveKeyCountFormatted  string
+	RetiredKeyCount          int
+	RetiredKeyCountFormatted string
+	PostQuantumServices      int
+	PostQuantumKeys          int
+	KeyFamilies              []DistributionRow
+	Algorithms               []DistributionRow
+}
+
+// serviceKeyData caches loaded observer key data for a single service.
+type serviceKeyData struct {
+	activeKeys    []KeyRecord
+	inactiveKeys  []KeyRecord
+	inactiveTotal int
+	jwksOK        bool
+}
+
 // HomeData holds summary counts for the catalog landing page.
 type HomeData struct {
 	TotalServices       int
 	OIDCCount           int
 	OAuthCount          int
 	ProviderSignalCount int
+	AlgorithmStats      AlgorithmStats
 }
 
 // Data holds the list of services and content
@@ -291,12 +335,14 @@ func main() {
 		return data.Services[i].Id < data.Services[j].Id
 	})
 	observerPath := os.Getenv("JWKS_OBSERVER_PATH")
+	var serviceKeys map[string]serviceKeyData
 	if observerPath != "" {
 		for i := range data.Services {
 			if err := loadProviderEvidence(&data.Services[i], observerPath); err != nil {
 				log.Printf("Warning: could not load provider evidence for '%s': %v", data.Services[i].Id, err)
 			}
 		}
+		serviceKeys = loadAllServiceKeys(data.Services, observerPath)
 	}
 
 	// Parse templates
@@ -360,6 +406,9 @@ func main() {
 		if len(service.Providers) > 0 {
 			homeData.ProviderSignalCount++
 		}
+	}
+	if observerPath != "" {
+		homeData.AlgorithmStats = computeAlgorithmStats(data.Services, serviceKeys)
 	}
 
 	// Generate main index.html with home content
@@ -433,14 +482,11 @@ func main() {
 			ProviderEvidenceRows:  providerEvidenceRows(service.ProviderEvidence),
 		}
 
-		// Load key history if observer path is set
+		// Populate preloaded key history if observer path is set
 		if observerPath != "" {
-			activeKeys, inactiveKeys, err := loadKeyHistory(service.Id, observerPath)
-			if err != nil {
-				log.Printf("Warning: could not load key history for service '%s': %v", service.Id, err)
-			} else {
-				pageData.ActiveKeys = activeKeys
-				pageData.InactiveKeys = inactiveKeys
+			if kd, ok := serviceKeys[service.Id]; ok {
+				pageData.ActiveKeys = kd.activeKeys
+				pageData.InactiveKeys = kd.inactiveKeys
 			}
 		}
 
@@ -713,17 +759,55 @@ func generateRobotsTxt(outputDir, website string) error {
 	return nil
 }
 
+// loadAllServiceKeys loads observer key history and latest JWKS status once for all services.
+func loadAllServiceKeys(services []Service, observerPath string) map[string]serviceKeyData {
+	result := make(map[string]serviceKeyData, len(services))
+	for _, service := range services {
+		kd, err := loadServiceKeyData(service.Id, observerPath)
+		if err != nil {
+			log.Printf("Warning: could not load key history for service '%s': %v", service.Id, err)
+			continue
+		}
+		result[service.Id] = kd
+	}
+	return result
+}
+
 // loadKeyHistory loads, processes, and sorts the key history for a service.
 func loadKeyHistory(serviceID, observerPath string) ([]KeyRecord, []KeyRecord, error) {
+	kd, err := loadServiceKeyData(serviceID, observerPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	return kd.activeKeys, kd.inactiveKeys, nil
+}
+
+// loadServiceKeyData loads active keys, recent inactive keys, total retired count,
+// and latest JWKS fetch status for a service.
+func loadServiceKeyData(serviceID, observerPath string) (serviceKeyData, error) {
+	var result serviceKeyData
 	serviceDataPath := filepath.Join(observerPath, "data", serviceID)
 	if _, err := os.Stat(serviceDataPath); os.IsNotExist(err) {
-		return nil, nil, nil // No observer data for this service, skip silently.
+		return result, nil // No observer data for this service, skip silently.
+	}
+
+	// Check latest JWKS crawl status in status.json
+	if statusData, err := os.ReadFile(filepath.Join(serviceDataPath, "status.json")); err == nil {
+		var statuses map[string]struct {
+			StatusCode int `json:"status_code"`
+		}
+		if err := json.Unmarshal(statusData, &statuses); err == nil {
+			result.jwksOK = statuses["jwks"].StatusCode == 200
+		}
 	}
 
 	keysPath := filepath.Join(serviceDataPath, "keys")
 	keyFiles, err := os.ReadDir(keysPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("could not read keys directory: %w", err)
+		if os.IsNotExist(err) {
+			return result, nil
+		}
+		return result, fmt.Errorf("could not read keys directory: %w", err)
 	}
 
 	var allKeys []KeyRecord
@@ -793,12 +877,298 @@ func loadKeyHistory(serviceID, observerPath string) ([]KeyRecord, []KeyRecord, e
 		return (*inactiveKeys[i].LastObserved).After(*inactiveKeys[j].LastObserved)
 	})
 
+	result.inactiveTotal = len(inactiveKeys)
+
 	// Limit inactive keys to the most recent N
 	if len(inactiveKeys) > DefaultKeyHistorySize {
 		inactiveKeys = inactiveKeys[:DefaultKeyHistorySize]
 	}
 
-	return activeKeys, inactiveKeys, nil
+	result.activeKeys = activeKeys
+	result.inactiveKeys = inactiveKeys
+
+	return result, nil
+}
+
+// isPostQuantumKey reports whether a JWK key type or algorithm identifier corresponds
+// to a recognized post-quantum cryptographic algorithm (e.g. RFC 9964 AKP / ML-DSA, SLH-DSA).
+func isPostQuantumKey(kty, alg string) bool {
+	upperKty := strings.ToUpper(strings.TrimSpace(kty))
+	if upperKty == "AKP" {
+		return true
+	}
+	upperAlg := strings.ToUpper(strings.TrimSpace(alg))
+	if upperAlg == "" {
+		return false
+	}
+	for _, prefix := range []string{
+		"ML-DSA",
+		"SLH-DSA",
+		"FN-DSA",
+		"ML-KEM",
+		"DILITHIUM",
+		"FALCON",
+		"SPHINCS",
+		"KYBER",
+	} {
+		if strings.HasPrefix(upperAlg, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// computeAlgorithmStats computes high-level active key family, algorithm, and
+// post-quantum adoption statistics across services with successful latest JWKS crawls.
+func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData) AlgorithmStats {
+	stats := AlgorithmStats{
+		TotalServices: len(services),
+	}
+	if len(keyData) == 0 {
+		return stats
+	}
+
+	familyServices := make(map[string]int)
+	familyKeys := make(map[string]int)
+	algServiceSets := make(map[string]map[string]bool)
+	algKeys := make(map[string]int)
+
+	for _, service := range services {
+		kd, ok := keyData[service.Id]
+		if !ok || !kd.jwksOK {
+			continue
+		}
+		stats.SuccessfulCrawls++
+		stats.RetiredKeyCount += kd.inactiveTotal
+
+		if len(kd.activeKeys) == 0 {
+			continue
+		}
+		stats.ServicesWithActiveKeys++
+
+		seenFamilies := make(map[string]bool)
+		serviceHasPQ := false
+
+		for _, key := range kd.activeKeys {
+			stats.ActiveKeyCount++
+			isPQ := isPostQuantumKey(key.Kty, key.Alg)
+			if isPQ {
+				stats.PostQuantumKeys++
+				serviceHasPQ = true
+			}
+
+			fam := strings.TrimSpace(key.Kty)
+			if isPQ {
+				fam = "PQC"
+			} else if fam == "" {
+				fam = "Other"
+			}
+			familyKeys[fam]++
+			seenFamilies[fam] = true
+
+			alg := strings.TrimSpace(key.Alg)
+			algKeys[alg]++
+			if algServiceSets[alg] == nil {
+				algServiceSets[alg] = make(map[string]bool)
+			}
+			algServiceSets[alg][service.Id] = true
+		}
+
+		if serviceHasPQ {
+			stats.PostQuantumServices++
+		}
+		if len(seenFamilies) > 1 {
+			stats.MultiFamilyServices++
+		}
+		for fam := range seenFamilies {
+			familyServices[fam]++
+		}
+	}
+
+	if stats.ServicesWithActiveKeys == 0 {
+		return stats
+	}
+	stats.Available = true
+	stats.ActiveKeyCountFormatted = formatInt(stats.ActiveKeyCount)
+	stats.RetiredKeyCountFormatted = formatInt(stats.RetiredKeyCount)
+
+	// Build key family distribution rows (classical families sorted by service count, then PQC)
+	familyMeta := map[string]struct{ label, code, detail string }{
+		"RSA": {"RSA", "RSA", "RS256, PS256, RSA-OAEP"},
+		"EC":  {"Elliptic Curve", "EC", "P-256, P-384, P-521, secp256k1"},
+		"OKP": {"Octet Key Pair", "OKP", "Ed25519, X25519"},
+		"oct": {"Symmetric", "oct", "HMAC"},
+	}
+
+	var classicalFamilies []string
+	for fam := range familyServices {
+		if fam == "PQC" {
+			continue
+		}
+		classicalFamilies = append(classicalFamilies, fam)
+	}
+	sort.Slice(classicalFamilies, func(i, j int) bool {
+		a, b := classicalFamilies[i], classicalFamilies[j]
+		if familyServices[a] != familyServices[b] {
+			return familyServices[a] > familyServices[b]
+		}
+		if familyKeys[a] != familyKeys[b] {
+			return familyKeys[a] > familyKeys[b]
+		}
+		return a < b
+	})
+
+	for _, fam := range classicalFamilies {
+		meta, ok := familyMeta[fam]
+		label, code, detail := fam, fam, ""
+		if ok {
+			label, code, detail = meta.label, meta.code, meta.detail
+		}
+		sc := familyServices[fam]
+		kc := familyKeys[fam]
+		stats.KeyFamilies = append(stats.KeyFamilies, DistributionRow{
+			Label:                 label,
+			Code:                  code,
+			Detail:                detail,
+			ServiceCount:          sc,
+			ServiceCountFormatted: formatInt(sc),
+			ServicePercent:        formatPercent(sc, stats.ServicesWithActiveKeys),
+			ServiceBarPct:         formatBarPct(sc, stats.ServicesWithActiveKeys),
+			KeyCount:              kc,
+			KeyCountFormatted:     formatInt(kc),
+			KeyPercent:            formatPercent(kc, stats.ActiveKeyCount),
+		})
+	}
+
+	// Always include Post-Quantum row so 0% baseline is explicit
+	stats.KeyFamilies = append(stats.KeyFamilies, DistributionRow{
+		Label:                 "Post-Quantum",
+		Code:                  "AKP / PQC",
+		Detail:                "ML-DSA (RFC 9964), SLH-DSA",
+		ServiceCount:          stats.PostQuantumServices,
+		ServiceCountFormatted: formatInt(stats.PostQuantumServices),
+		ServicePercent:        formatPercent(stats.PostQuantumServices, stats.ServicesWithActiveKeys),
+		ServiceBarPct:         formatBarPct(stats.PostQuantumServices, stats.ServicesWithActiveKeys),
+		KeyCount:              stats.PostQuantumKeys,
+		KeyCountFormatted:     formatInt(stats.PostQuantumKeys),
+		KeyPercent:            formatPercent(stats.PostQuantumKeys, stats.ActiveKeyCount),
+		IsPostQuantum:         true,
+	})
+
+	// Build top declared algorithms distribution (top 6 + Other declared + Unspecified)
+	var declaredAlgs []string
+	for alg := range algServiceSets {
+		if alg == "" {
+			continue
+		}
+		declaredAlgs = append(declaredAlgs, alg)
+	}
+	sort.Slice(declaredAlgs, func(i, j int) bool {
+		a, b := declaredAlgs[i], declaredAlgs[j]
+		if len(algServiceSets[a]) != len(algServiceSets[b]) {
+			return len(algServiceSets[a]) > len(algServiceSets[b])
+		}
+		if algKeys[a] != algKeys[b] {
+			return algKeys[a] > algKeys[b]
+		}
+		return a < b
+	})
+
+	const maxTopAlgorithms = 6
+	limit := len(declaredAlgs)
+	if limit > maxTopAlgorithms {
+		limit = maxTopAlgorithms
+	}
+	for _, alg := range declaredAlgs[:limit] {
+		sc := len(algServiceSets[alg])
+		kc := algKeys[alg]
+		stats.Algorithms = append(stats.Algorithms, DistributionRow{
+			Label:                 alg,
+			Code:                  alg,
+			ServiceCount:          sc,
+			ServiceCountFormatted: formatInt(sc),
+			ServicePercent:        formatPercent(sc, stats.ServicesWithActiveKeys),
+			ServiceBarPct:         formatBarPct(sc, stats.ServicesWithActiveKeys),
+			KeyCount:              kc,
+			KeyCountFormatted:     formatInt(kc),
+			KeyPercent:            formatPercent(kc, stats.ActiveKeyCount),
+			IsPostQuantum:         isPostQuantumKey("", alg),
+		})
+	}
+
+	if len(declaredAlgs) > maxTopAlgorithms {
+		otherServices := make(map[string]bool)
+		otherKeys := 0
+		for _, alg := range declaredAlgs[maxTopAlgorithms:] {
+			otherKeys += algKeys[alg]
+			for sid := range algServiceSets[alg] {
+				otherServices[sid] = true
+			}
+		}
+		sc := len(otherServices)
+		stats.Algorithms = append(stats.Algorithms, DistributionRow{
+			Label:                 "Other declared",
+			Detail:                fmt.Sprintf("%d additional algorithms", len(declaredAlgs)-maxTopAlgorithms),
+			ServiceCount:          sc,
+			ServiceCountFormatted: formatInt(sc),
+			ServicePercent:        formatPercent(sc, stats.ServicesWithActiveKeys),
+			ServiceBarPct:         formatBarPct(sc, stats.ServicesWithActiveKeys),
+			KeyCount:              otherKeys,
+			KeyCountFormatted:     formatInt(otherKeys),
+			KeyPercent:            formatPercent(otherKeys, stats.ActiveKeyCount),
+		})
+	}
+
+	if unspecKeys := algKeys[""]; unspecKeys > 0 {
+		sc := len(algServiceSets[""])
+		stats.Algorithms = append(stats.Algorithms, DistributionRow{
+			Label:                 "Unspecified",
+			Detail:                "Key omits alg; relies on kty / crv",
+			ServiceCount:          sc,
+			ServiceCountFormatted: formatInt(sc),
+			ServicePercent:        formatPercent(sc, stats.ServicesWithActiveKeys),
+			ServiceBarPct:         formatBarPct(sc, stats.ServicesWithActiveKeys),
+			KeyCount:              unspecKeys,
+			KeyCountFormatted:     formatInt(unspecKeys),
+			KeyPercent:            formatPercent(unspecKeys, stats.ActiveKeyCount),
+		})
+	}
+
+	return stats
+}
+
+// formatInt formats a non-negative integer with thousands separators (e.g. 2561 -> "2,561").
+func formatInt(n int) string {
+	s := fmt.Sprintf("%d", n)
+	if len(s) <= 3 {
+		return s
+	}
+	var out []byte
+	rem := len(s) % 3
+	if rem > 0 {
+		out = append(out, s[:rem]...)
+	}
+	for i := rem; i < len(s); i += 3 {
+		if len(out) > 0 {
+			out = append(out, ',')
+		}
+		out = append(out, s[i:i+3]...)
+	}
+	return string(out)
+}
+
+func formatPercent(part, total int) string {
+	if total <= 0 || part <= 0 {
+		return "0.0%"
+	}
+	return fmt.Sprintf("%.1f%%", float64(part)*100/float64(total))
+}
+
+func formatBarPct(part, total int) string {
+	if total <= 0 || part <= 0 {
+		return "0%"
+	}
+	return fmt.Sprintf("%.2f%%", float64(part)*100/float64(total))
 }
 
 // calculateDaysActive computes the number of days a key was active.
