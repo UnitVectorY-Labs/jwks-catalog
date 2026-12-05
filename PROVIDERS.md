@@ -4,16 +4,17 @@ This catalog programmatically identifies managed identity platforms and self-hos
 
 All provider definitions and detection logic live in [`providers.go`](./providers.go). Official provider icons and attribution live in [`assets/providers/SOURCES.md`](./assets/providers/SOURCES.md).
 
-## Visibility & Graduation Threshold
+## Sidebar Filter Grouping
 
-The build applies `FeaturedProviderThreshold = 5`:
+All observed providers are listed together in the Overview and Identity Providers views, shown with their logo in the sidebar and on service pages, and given a dedicated `provider-{id}.html` page.
 
-- **Featured providers (`>= 5` matched services):** Displayed in the home page distribution table, filterable in the left sidebar dropdown, shown with their logo in the sidebar and on service pages, and given a dedicated `provider-{id}.html` page.
-- **Long-tail tracked providers (`1–4` matched services):** Still programmatically detected, displayed with their logo in the sidebar and on individual service pages, listed in the **Identity providers** tab's long-tail section, and given a dedicated `provider-{id}.html` page — but omitted from the home page summary table and sidebar filter dropdown until they reach 5 cataloged services, at which point they graduate automatically.
+In the left sidebar filter dropdown, `SidebarProviderThreshold = 5` keeps the list compact:
+
+- Providers with at least `5` matched services appear as individual options in the dropdown.
+- Providers with fewer than `5` matched services are grouped under **Miscellaneous** in the dropdown (and move to their own dropdown option automatically once they reach `5` services).
+- Services with no matched provider signal are grouped separately under **Not identified**.
 
 ## Currently Tracked Providers
-
-### Featured (`>= 5` services)
 
 | ID | Provider | Category | Primary Programmatic Signals |
 |---|---|---|---|
@@ -31,20 +32,15 @@ The build applies `FeaturedProviderThreshold = 5`:
 | `workos` | WorkOS AuthKit | Managed IdP | `/oauth2/jwks` + `/oauth2/authorize` + `/oauth2/token` with AuthKit CSP signature |
 | `spring` | Spring Authorization Server | Open-source / Java OIDC | `/oauth2/jwks` + `/oauth2/authorize` + `/oauth2/token` + `/connect/logout` |
 | `node-oidc-provider` | node-oidc-provider | Open-source / Node.js OIDC | `/jwks` + `/auth` + `/token` + `/session/end` (or `/oidc/*` prefix) |
-
-### Long-Tail Tracked (`< 5` services; auto-graduates at `>= 5`)
-
-| ID | Provider | Primary Programmatic Signals |
-|---|---|---|
-| `akamai` | Akamai Identity Cloud | `agent_smith_url` + `certs_uri` in OIDC metadata |
-| `better-auth` | Better Auth | `/api/auth/jwks` + `/api/auth/oauth2/authorize` + `/api/auth/oauth2/token` |
-| `frontegg` | Frontegg | `/identity/resources/users/v2/me` + `/oauth/authorize` |
-| `casdoor` | Casdoor | `/.well-known/jwks` + `/login/oauth/authorize` + `/api/login/oauth/access_token` + `/api/userinfo` |
-| `fusionauth` | FusionAuth | `/.well-known/jwks.json` + `/oauth2/{authorize,token,userinfo,logout}` with `device_authorization_endpoint` and `backchannel_logout_supported` |
-| `keycloak` | Keycloak | `/protocol/openid-connect/certs` or `/protocol/openid-connect/auth` |
-| `reachfive` | ReachFive | `service_documentation` (`developer.reachfive.com`) or `/identity/v1/{userinfo,logout}` |
-| `zitadel` | Zitadel | `/oauth/v2/{keys,authorize,token}` + `/oidc/v1/userinfo` |
-| `entra` | Microsoft Entra ID | `X-Ms-Ests-Server` header or `*.microsoftonline.com` / `*.b2clogin.com` |
+| `akamai` | Akamai Identity Cloud | Managed IdP | `agent_smith_url` + `certs_uri` in OIDC metadata |
+| `better-auth` | Better Auth | Open-source / TypeScript | `/api/auth/jwks` + `/api/auth/oauth2/authorize` + `/api/auth/oauth2/token` |
+| `frontegg` | Frontegg | Managed IdP | `/identity/resources/users/v2/me` + `/oauth/authorize` |
+| `casdoor` | Casdoor | Open-source OIDC | `/.well-known/jwks` + `/login/oauth/authorize` + `/api/login/oauth/access_token` + `/api/userinfo` |
+| `fusionauth` | FusionAuth | Self-hosted / Cloud IdP | `/.well-known/jwks.json` + `/oauth2/{authorize,token,userinfo,logout}` with `device_authorization_endpoint` and `backchannel_logout_supported` |
+| `keycloak` | Keycloak | Open-source OIDC | `/protocol/openid-connect/certs` or `/protocol/openid-connect/auth` |
+| `reachfive` | ReachFive | Managed IdP | `service_documentation` (`developer.reachfive.com`) or `/identity/v1/{userinfo,logout}` |
+| `zitadel` | Zitadel | Open-source / Cloud IdP | `/oauth/v2/{keys,authorize,token}` + `/oidc/v1/userinfo` |
+| `entra` | Microsoft Entra ID | Enterprise IdP | `X-Ms-Ests-Server` header or `*.microsoftonline.com` / `*.b2clogin.com` |
 
 ## Potential Future Candidates
 

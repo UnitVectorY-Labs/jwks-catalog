@@ -14,14 +14,11 @@
         <h1>{{.Name}}</h1>
         <div class="provider-page-meta">
           <span class="uvy-badge">{{.Category}}</span>
-          {{- if not .Featured}}
-          <span class="uvy-badge">Long-tail (&lt; {{.Threshold}} services)</span>
-          {{- end}}
           <a href="{{.Website}}" target="_blank" rel="noopener noreferrer">Official documentation &nearr;</a>
         </div>
       </div>
     </div>
-    {{- if .Featured}}
+    {{- if .InSidebarFilter}}
     <button type="button" class="uvy-button uvy-button--small" data-filter-provider="{{.ID}}" data-requires-js hidden>Filter sidebar</button>
     {{- end}}
   </div>
@@ -64,9 +61,6 @@
     </dl>
     {{- if .Caveat}}
     <p class="uvy-hint provider-note">{{.Caveat}}</p>
-    {{- end}}
-    {{- if not .Featured}}
-    <p class="uvy-hint provider-note">This provider currently matches fewer than {{.Threshold}} services, so it is shown on individual service pages but omitted from the sidebar filter dropdown. It will automatically appear in the filter once it reaches {{.Threshold}} services.</p>
     {{- end}}
   </section>
 

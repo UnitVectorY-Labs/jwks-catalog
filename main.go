@@ -181,13 +181,15 @@ type HomeData struct {
 
 // Data holds the list of services and content
 type Data struct {
-	Services          []Service     `yaml:"services"`
-	FeaturedProviders []ProviderRow `yaml:"-"`
-	Content           template.HTML // Added Content field
-	PageTitle         string        `yaml:"-"`
-	ActiveServiceID   string        `yaml:"-"`
-	TotalServices     int           `yaml:"-"`
-	LastUpdated       string        `yaml:"-"`
+	Services             []Service     `yaml:"services"`
+	SidebarProviders     []ProviderRow `yaml:"-"`
+	MiscProviderServices int           `yaml:"-"`
+	UnidentifiedServices int           `yaml:"-"`
+	Content              template.HTML // Added Content field
+	PageTitle            string        `yaml:"-"`
+	ActiveServiceID      string        `yaml:"-"`
+	TotalServices        int           `yaml:"-"`
+	LastUpdated          string        `yaml:"-"`
 }
 
 // SitemapURL represents a single URL entry in sitemap.xml
@@ -444,12 +446,12 @@ func main() {
 		homeData.ProviderStats, providerPages = computeProviderStats(data.Services, nil, false)
 	}
 
-	// Featured providers for the sidebar filter dropdown. When building without
-	// observer data, fall back to the core registry entries so the UI stays valid.
-	featuredProviders := homeData.ProviderStats.FeaturedProviders
-	if len(featuredProviders) == 0 && observerPath == "" {
+	// Providers exposed individually in the sidebar filter dropdown. When building
+	// without observer data, fall back to the registry entries so the UI stays valid.
+	sidebarProviders := homeData.ProviderStats.SidebarProviders
+	if len(sidebarProviders) == 0 && observerPath == "" {
 		for _, def := range providerDefinitions {
-			featuredProviders = append(featuredProviders, ProviderRow{ProviderDefinition: def, Featured: true})
+			sidebarProviders = append(sidebarProviders, ProviderRow{ProviderDefinition: def, InSidebarFilter: true})
 		}
 	}
 
@@ -467,12 +469,14 @@ func main() {
 		}
 		defer pageOut.Close()
 		shellData := Data{
-			Services:          data.Services,
-			FeaturedProviders: featuredProviders,
-			Content:           template.HTML(buf.String()),
-			PageTitle:         pageTitle,
-			TotalServices:     len(data.Services),
-			LastUpdated:       lastUpdated,
+			Services:             data.Services,
+			SidebarProviders:     sidebarProviders,
+			MiscProviderServices: homeData.ProviderStats.MiscProviderServices,
+			UnidentifiedServices: homeData.ProviderStats.UnidentifiedServices,
+			Content:              template.HTML(buf.String()),
+			PageTitle:            pageTitle,
+			TotalServices:        len(data.Services),
+			LastUpdated:          lastUpdated,
 		}
 		if err := mainTemplate.Execute(pageOut, shellData); err != nil {
 			log.Fatalf("Error executing main template for %s: %v", pageName, err)
@@ -574,13 +578,15 @@ func main() {
 		defer serviceOut.Close()
 
 		serviceData := Data{
-			Services:          data.Services,
-			FeaturedProviders: featuredProviders,
-			Content:           template.HTML(snippetBuffer.String()), // Assign snippet content
-			PageTitle:         service.Name + " — JWKS Catalog — UnitVectorY-Labs",
-			ActiveServiceID:   service.Id,
-			TotalServices:     len(data.Services),
-			LastUpdated:       lastUpdated,
+			Services:             data.Services,
+			SidebarProviders:     sidebarProviders,
+			MiscProviderServices: homeData.ProviderStats.MiscProviderServices,
+			UnidentifiedServices: homeData.ProviderStats.UnidentifiedServices,
+			Content:              template.HTML(snippetBuffer.String()), // Assign snippet content
+			PageTitle:            service.Name + " — JWKS Catalog — UnitVectorY-Labs",
+			ActiveServiceID:      service.Id,
+			TotalServices:        len(data.Services),
+			LastUpdated:          lastUpdated,
 		}
 
 		if err := mainTemplate.Execute(serviceOut, serviceData); err != nil {

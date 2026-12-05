@@ -444,7 +444,7 @@ func TestLoadProviderEvidenceMetadataAndURLs(t *testing.T) {
 			wantProvider: "node-oidc-provider",
 		},
 		{
-			name: "Keycloak long-tail detection",
+			name: "Keycloak detection",
 			service: Service{
 				Id:                  "keycloak-svc",
 				OpenIDConfiguration: "https://sso.example.com/realms/main/.well-known/openid-configuration",
@@ -503,8 +503,8 @@ func TestComputeProviderStatsThresholdAndPages(t *testing.T) {
 	var services []Service
 	keyData := make(map[string]serviceKeyData)
 
-	// 5 Okta services -> featured (>= FeaturedProviderThreshold)
-	for i := 0; i < FeaturedProviderThreshold; i++ {
+	// 5 Okta services -> listed individually in sidebar filter (>= SidebarProviderThreshold)
+	for i := 0; i < SidebarProviderThreshold; i++ {
 		id := "okta-" + string(rune('a'+i))
 		services = append(services, Service{
 			Id:                  id,
@@ -519,7 +519,7 @@ func TestComputeProviderStatsThresholdAndPages(t *testing.T) {
 			},
 		}
 	}
-	// 2 Keycloak services -> long-tail (< FeaturedProviderThreshold)
+	// 2 Keycloak services -> grouped under Miscellaneous in sidebar filter (< SidebarProviderThreshold)
 	for i := 0; i < 2; i++ {
 		id := "kc-" + string(rune('a'+i))
 		services = append(services, Service{
@@ -541,17 +541,21 @@ func TestComputeProviderStatsThresholdAndPages(t *testing.T) {
 	if !stats.Available {
 		t.Fatalf("expected stats to be available")
 	}
-	if stats.IdentifiedServices != 7 || stats.OtherServices != 1 {
-		t.Fatalf("unexpected counts: identified=%d other=%d", stats.IdentifiedServices, stats.OtherServices)
+	if stats.IdentifiedServices != 7 || stats.UnidentifiedServices != 1 || stats.MiscProviderServices != 2 {
+		t.Fatalf("unexpected counts: identified=%d unidentified=%d misc=%d", stats.IdentifiedServices, stats.UnidentifiedServices, stats.MiscProviderServices)
 	}
-	if len(stats.FeaturedProviders) != 1 || stats.FeaturedProviders[0].ID != "okta" {
-		t.Fatalf("unexpected featured providers: %#v", stats.FeaturedProviders)
+	if stats.ObservedProviderCount != 2 || len(stats.AllObservedProviders) != 2 {
+		t.Fatalf("unexpected observed providers: %#v", stats.AllObservedProviders)
 	}
-	if len(stats.LongTailProviders) != 1 || stats.LongTailProviders[0].ID != "keycloak" {
-		t.Fatalf("unexpected long-tail providers: %#v", stats.LongTailProviders)
+	if len(stats.SidebarProviders) != 1 || stats.SidebarProviders[0].ID != "okta" {
+		t.Fatalf("unexpected sidebar providers: %#v", stats.SidebarProviders)
+	}
+	oktaPage, ok := pages["okta"]
+	if !ok || !oktaPage.InSidebarFilter || oktaPage.ServiceCount != SidebarProviderThreshold {
+		t.Fatalf("unexpected okta page data: %#v", oktaPage)
 	}
 	kcPage, ok := pages["keycloak"]
-	if !ok || kcPage.Featured || kcPage.ServiceCount != 2 || kcPage.ECC256Services != 2 {
+	if !ok || kcPage.InSidebarFilter || kcPage.ServiceCount != 2 || kcPage.ECC256Services != 2 {
 		t.Fatalf("unexpected keycloak page data: %#v", kcPage)
 	}
 }

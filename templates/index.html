@@ -109,10 +109,13 @@
             <label for="providerFilter">Provider signal</label>
             <select id="providerFilter">
               <option value="all">All sites</option>
-              {{- range .FeaturedProviders}}
+              {{- range .SidebarProviders}}
               <option value="{{.ID}}">{{.Name}}{{if gt .ServiceCount 0}} ({{.ServiceCount}}){{end}}</option>
               {{- end}}
-              <option value="other">Other</option>
+              {{- if gt .MiscProviderServices 0}}
+              <option value="misc">Miscellaneous ({{.MiscProviderServices}})</option>
+              {{- end}}
+              <option value="unidentified">Not identified{{if gt .UnidentifiedServices 0}} ({{.UnidentifiedServices}}){{end}}</option>
             </select>
           </div>
         </div>
@@ -191,11 +194,11 @@
       }
     }
 
-    function getFeaturedProviderSet() {
+    function getListedProviderSet() {
       const set = new Set();
       if (!providerFilter) return set;
       Array.from(providerFilter.options).forEach(function (opt) {
-        if (opt.value && opt.value !== 'all' && opt.value !== 'other') {
+        if (opt.value && opt.value !== 'all' && opt.value !== 'misc' && opt.value !== 'unidentified') {
           set.add(opt.value);
         }
       });
@@ -207,7 +210,7 @@
       if (!links.length) return;
       const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
       const provider = providerFilter ? providerFilter.value : 'all';
-      const featuredSet = getFeaturedProviderSet();
+      const listedSet = getListedProviderSet();
       let visible = 0;
 
       links.forEach(function (link) {
@@ -215,11 +218,16 @@
         const nameText = nameEl ? nameEl.textContent.toLowerCase() : link.textContent.toLowerCase();
         const matchesText = nameText.includes(query);
         const providers = (link.dataset.providers || '').trim().split(/\s+/).filter(Boolean);
-        const matchesProvider =
-          provider === 'all' ||
-          (provider === 'other'
-            ? !providers.some(function (p) { return featuredSet.has(p); })
-            : providers.includes(provider));
+        let matchesProvider = false;
+        if (provider === 'all') {
+          matchesProvider = true;
+        } else if (provider === 'unidentified') {
+          matchesProvider = providers.length === 0;
+        } else if (provider === 'misc') {
+          matchesProvider = providers.some(function (p) { return !listedSet.has(p); });
+        } else {
+          matchesProvider = providers.includes(provider);
+        }
         const show = matchesText && matchesProvider;
         link.hidden = !show;
         if (show) visible++;

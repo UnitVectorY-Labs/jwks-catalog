@@ -34,6 +34,13 @@ Some services return issuers that do not follow the OIDC specification:
 
 These cases are left as-is because the mismatch is a server-side configuration issue that cannot be resolved by changing the catalog entry.
 
+## Generated Site Copy
+
+Do not include task instructions, analysis rules, or internal formatting/grouping thresholds in the generated site output. Instructions for how to produce or organize the output are for the build and analysis process, not copy for site visitors.
+
+- Write headings, labels, badges, and descriptions strictly for people browsing the catalog—never as commentary on how the page was constructed or why an item met an internal cutoff (for example, do not display rules like "≥ 5 services", "< 5 services", or explanations of sidebar filter thresholds).
+- Keep internal thresholds and heuristics in code and developer docs, not in rendered HTML templates.
+
 ## Validation Rules
 
 The `go run . -validate` command checks:
