@@ -63,7 +63,7 @@ jobs:
       - name: Generate static files
         run: |
           mkdir -p output
-          go run main.go
+          go run .
         env:
           OUTPUT_DIR: output  # Adjust this to match your Go program
           JWKS_OBSERVER_PATH: ./jwks-observer
