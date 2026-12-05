@@ -1,0 +1,199 @@
+<div data-page-title="Key Algorithms — JWKS Catalog — UnitVectorY-Labs" data-service-id="">
+  <nav class="uvy-tabs catalog-tabs" aria-label="Catalog views">
+    <a class="catalog-tab" href="./index.html" hx-get="./snippets/home.html" hx-target="#content" hx-push-url="./index.html">Overview</a>
+    <a class="catalog-tab" href="./providers.html" hx-get="./snippets/providers.html" hx-target="#content" hx-push-url="./providers.html">Identity providers{{if .ProviderStats.Available}} <span class="uvy-count">{{.ProviderStats.FeaturedProviderCount}}</span>{{end}}</a>
+    <a class="catalog-tab" aria-current="page" href="./algorithms.html" hx-get="./snippets/algorithms.html" hx-target="#content" hx-push-url="./algorithms.html">Key algorithms</a>
+  </nav>
+
+  <div class="uvy-page-header">
+    <div>
+      <h1>Active key algorithms &amp; curves</h1>
+      <p class="uvy-lead">Cryptographic key families, elliptic curves, and declared JOSE algorithms observed in active JWKS endpoints across the catalog.</p>
+    </div>
+  </div>
+
+  {{- if .AlgorithmStats.Available}}
+  <dl class="uvy-stats">
+    <div>
+      <dt>Services with active keys</dt>
+      <dd>{{.AlgorithmStats.ServicesWithActiveKeys}}</dd>
+    </div>
+    <div>
+      <dt>Active public keys</dt>
+      <dd>{{.AlgorithmStats.ActiveKeyCountFormatted}}</dd>
+    </div>
+    <div>
+      <dt>NIST P-256 (at risk)</dt>
+      <dd>{{.AlgorithmStats.P256Services}} <span class="stat-sub">({{.AlgorithmStats.P256ServicePercent}})</span></dd>
+    </div>
+    <div>
+      <dt>All 256-bit ECC / OKP</dt>
+      <dd>{{.AlgorithmStats.ECC256Services}} <span class="stat-sub">({{.AlgorithmStats.ECC256ServicePercent}})</span></dd>
+    </div>
+  </dl>
+
+  <div class="ecc-callout">
+    <p><strong>256-bit Elliptic Curve (ECC-256) exposure:</strong> <strong>{{.AlgorithmStats.P256Services}}</strong> services ({{.AlgorithmStats.P256ServicePercent}}, {{.AlgorithmStats.P256KeysFormatted}} active keys) publish NIST <strong>P-256</strong> (<code>secp256r1</code> / <code>ES256</code>) signing keys, and <strong>{{.AlgorithmStats.ECC256Services}}</strong> services ({{.AlgorithmStats.ECC256ServicePercent}}, {{.AlgorithmStats.ECC256KeysFormatted}} active keys) use any 256-bit curve (<code>P-256</code>, <code>Ed25519</code>, <code>X25519</code>, or <code>secp256k1</code>).</p>
+    <p class="uvy-hint">Following 2026 cryptographic advisories from the NSA, CISA, and frontier labs reassessing the threat timeline for 256-bit elliptic curves, Google announced Chrome will stop trusting Certificate Authorities using ECDSA P-256 keys on <strong>March 15, 2027</strong>. While JWKS token-signing keys are separate from TLS CA chains, 256-bit curves are the highest-priority classical keys to audit ahead of post-quantum or larger-curve migrations.</p>
+  </div>
+
+  <section class="uvy-panel" aria-labelledby="algorithm-stats-title">
+    <div class="uvy-panel__header">
+      <h2 id="algorithm-stats-title">Key families &amp; elliptic curves</h2>
+      {{- if eq .AlgorithmStats.PostQuantumKeys 0}}
+      <span class="uvy-status uvy-status--info">0 post-quantum keys observed</span>
+      {{- else}}
+      <span class="uvy-status uvy-status--ok">{{.AlgorithmStats.PostQuantumServices}} post-quantum {{if eq .AlgorithmStats.PostQuantumServices 1}}service{{else}}services{{end}}</span>
+      {{- end}}
+    </div>
+    <p>Observed across <strong>{{.AlgorithmStats.ServicesWithActiveKeys}}</strong> services with active keys in successful latest JWKS crawls (<strong>{{.AlgorithmStats.ActiveKeyCountFormatted}}</strong> active keys; {{.AlgorithmStats.RetiredKeyCountFormatted}} retired keys excluded). Because <strong>{{.AlgorithmStats.MultiFamilyServices}}</strong> services publish active keys from more than one family, service shares sum to more than 100%.</p>
+
+    <h3 class="alg-stats-subheading">Key families</h3>
+    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Active key family distribution" tabindex="0">
+      <table class="alg-stats-table uvy-table--comparison">
+        <caption class="sr-only">Distribution of active JWKS keys and services by cryptographic key family</caption>
+        <thead>
+          <tr>
+            <th scope="col">Key family</th>
+            <th scope="col" class="alg-share-col">Services</th>
+            <th scope="col" class="num">Active keys</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .AlgorithmStats.KeyFamilies}}
+          <tr{{if .IsPostQuantum}} class="alg-row-pqc"{{end}}>
+            <th scope="row">
+              <div class="alg-label-cell">
+                <span class="uvy-badge">{{.Code}}</span>
+                <span class="alg-label-text">{{.Label}}</span>
+              </div>
+              {{- if .Detail}}
+              <div class="alg-detail">{{.Detail}}</div>
+              {{- end}}
+            </th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
+                <span class="alg-metric-pct">{{.ServicePercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill{{if .IsPostQuantum}} alg-bar-fill--pqc{{end}}" style="width:{{.ServiceBarPct}}"></div>
+              </div>
+            </td>
+            <td class="num alg-keys-cell">
+              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
+              <span class="alg-metric-pct">{{.KeyPercent}}</span>
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+
+    {{- if .AlgorithmStats.Curves}}
+    <h3 class="alg-stats-subheading">Elliptic curves (EC &amp; OKP)</h3>
+    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Active elliptic curve distribution" tabindex="0">
+      <table class="alg-stats-table uvy-table--comparison">
+        <caption class="sr-only">Distribution of active elliptic curve keys highlighting 256-bit curves</caption>
+        <thead>
+          <tr>
+            <th scope="col">Curve</th>
+            <th scope="col" class="alg-share-col">Services</th>
+            <th scope="col" class="num">Active keys</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .AlgorithmStats.Curves}}
+          <tr{{if .IsECC256}} class="alg-row-ecc256"{{end}}>
+            <th scope="row">
+              <div class="alg-label-cell">
+                <span class="uvy-badge">{{.Code}}</span>
+                <span class="alg-label-text">{{.Label}}</span>
+                {{- if .IsECC256}}
+                <span class="uvy-badge uvy-badge--warn">256-bit</span>
+                {{- end}}
+              </div>
+              {{- if .Detail}}
+              <div class="alg-detail">{{.Detail}}</div>
+              {{- end}}
+            </th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
+                <span class="alg-metric-pct">{{.ServicePercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill{{if .IsECC256}} alg-bar-fill--warn{{end}}" style="width:{{.ServiceBarPct}}"></div>
+              </div>
+            </td>
+            <td class="num alg-keys-cell">
+              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
+              <span class="alg-metric-pct">{{.KeyPercent}}</span>
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    {{- end}}
+
+    {{- if .AlgorithmStats.Algorithms}}
+    <h3 class="alg-stats-subheading">Declared algorithms</h3>
+    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Active declared algorithm distribution" tabindex="0">
+      <table class="alg-stats-table uvy-table--comparison">
+        <caption class="sr-only">Distribution of active JWKS keys and services by declared alg field</caption>
+        <thead>
+          <tr>
+            <th scope="col">Algorithm</th>
+            <th scope="col" class="alg-share-col">Services</th>
+            <th scope="col" class="num">Active keys</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .AlgorithmStats.Algorithms}}
+          <tr>
+            <th scope="row">
+              {{- if .Code}}
+              <span class="uvy-badge">{{.Code}}</span>
+              {{- else}}
+              <span class="alg-label-text">{{.Label}}</span>
+              {{- end}}
+              {{- if .Detail}}
+              <div class="alg-detail">{{.Detail}}</div>
+              {{- end}}
+            </th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
+                <span class="alg-metric-pct">{{.ServicePercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill" style="width:{{.ServiceBarPct}}"></div>
+              </div>
+            </td>
+            <td class="num alg-keys-cell">
+              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
+              <span class="alg-metric-pct">{{.KeyPercent}}</span>
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    {{- end}}
+
+    <div class="pqc-callout">
+      {{- if eq .AlgorithmStats.PostQuantumKeys 0}}
+      <p><strong>Post-quantum adoption baseline: 0 keys observed.</strong> Every active public key in this snapshot uses a classical family (RSA, EC, or OKP).</p>
+      <p class="uvy-hint">For JOSE, <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener noreferrer">RFC 9964</a> defines the <code>AKP</code> key type and <code>ML-DSA-44</code>/<code>65</code>/<code>87</code> algorithms, while <a href="https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf" target="_blank" rel="noopener noreferrer">NIST IR 8547</a> tracks the transition away from quantum-vulnerable signatures. An absence of published post-quantum JWKS keys reflects only public token-verification keys today and does not indicate whether a service has internal migration plans or post-quantum TLS support.</p>
+      {{- else}}
+      <p><strong>Post-quantum keys observed.</strong> {{.AlgorithmStats.PostQuantumServices}} {{if eq .AlgorithmStats.PostQuantumServices 1}}service publishes{{else}}services publish{{end}} {{.AlgorithmStats.PostQuantumKeys}} active post-quantum {{if eq .AlgorithmStats.PostQuantumKeys 1}}key{{else}}keys{{end}} (such as <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener noreferrer">RFC 9964</a> ML-DSA / <code>AKP</code> or SLH-DSA).</p>
+      {{- end}}
+    </div>
+  </section>
+  {{- else}}
+  <section class="uvy-panel">
+    <p class="uvy-hint" style="margin-bottom:0">Key algorithm statistics require observer crawl data (<code>JWKS_OBSERVER_PATH</code>) at build time.</p>
+  </section>
+  {{- end}}
+</div>

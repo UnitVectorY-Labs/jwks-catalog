@@ -109,10 +109,9 @@
             <label for="providerFilter">Provider signal</label>
             <select id="providerFilter">
               <option value="all">All sites</option>
-              <option value="okta">Okta</option>
-              <option value="auth0">Auth0</option>
-              <option value="salesforce">Salesforce</option>
-              <option value="ping">ForgeRock / Ping</option>
+              {{- range .FeaturedProviders}}
+              <option value="{{.ID}}">{{.Name}}{{if gt .ServiceCount 0}} ({{.ServiceCount}}){{end}}</option>
+              {{- end}}
               <option value="other">Other</option>
             </select>
           </div>
@@ -192,11 +191,23 @@
       }
     }
 
+    function getFeaturedProviderSet() {
+      const set = new Set();
+      if (!providerFilter) return set;
+      Array.from(providerFilter.options).forEach(function (opt) {
+        if (opt.value && opt.value !== 'all' && opt.value !== 'other') {
+          set.add(opt.value);
+        }
+      });
+      return set;
+    }
+
     function applyFilters() {
       const links = document.querySelectorAll('#sidebar-nav .service-link');
       if (!links.length) return;
       const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
       const provider = providerFilter ? providerFilter.value : 'all';
+      const featuredSet = getFeaturedProviderSet();
       let visible = 0;
 
       links.forEach(function (link) {
@@ -206,7 +217,9 @@
         const providers = (link.dataset.providers || '').trim().split(/\s+/).filter(Boolean);
         const matchesProvider =
           provider === 'all' ||
-          (provider === 'other' ? providers.length === 0 : providers.includes(provider));
+          (provider === 'other'
+            ? !providers.some(function (p) { return featuredSet.has(p); })
+            : providers.includes(provider));
         const show = matchesText && matchesProvider;
         link.hidden = !show;
         if (show) visible++;
@@ -220,14 +233,29 @@
       }
     }
 
-    function bindCopyButtons(root) {
+    function bindInteractiveControls(root) {
       root.querySelectorAll('[data-enable-with-js]').forEach(function (control) {
         control.disabled = false;
       });
       root.querySelectorAll('[data-requires-js]').forEach(function (control) {
         control.hidden = false;
       });
+      root.querySelectorAll('[data-filter-provider]').forEach(function (button) {
+        if (button.dataset.filterBound) return;
+        button.dataset.filterBound = '1';
+        button.addEventListener('click', function () {
+          const target = button.dataset.filterProvider;
+          if (!providerFilter || !target) return;
+          providerFilter.value = target;
+          if (searchInput) searchInput.value = '';
+          applyFilters();
+          const sidebar = document.getElementById('sidebar');
+          if (sidebar) sidebar.scrollTop = 0;
+        });
+      });
       root.querySelectorAll('[data-copy-target], [data-copy-text]').forEach(function (button) {
+        if (button.dataset.copyBound) return;
+        button.dataset.copyBound = '1';
         button.addEventListener('click', async function () {
           const targetId = button.dataset.copyTarget;
           const text = targetId
@@ -260,6 +288,7 @@
 
     if (searchInput) searchInput.addEventListener('input', applyFilters);
     if (providerFilter) providerFilter.addEventListener('change', applyFilters);
+    bindInteractiveControls(document);
 
     document.body.addEventListener('htmx:after:swap', function (event) {
       const swapTarget = (event.detail && event.detail.ctx && event.detail.ctx.target) || event.target;
@@ -267,7 +296,7 @@
         applyFilters();
         syncActiveNavigation(true);
       } else if (swapTarget && swapTarget.id === 'content') {
-        bindCopyButtons(swapTarget);
+        bindInteractiveControls(swapTarget);
         const marker = swapTarget.querySelector('[data-page-title]');
         if (marker && marker.dataset.pageTitle) {
           document.title = marker.dataset.pageTitle;
@@ -280,7 +309,7 @@
     window.addEventListener('popstate', function () {
       const content = document.getElementById('content');
       if (content) {
-        bindCopyButtons(content);
+        bindInteractiveControls(content);
         const marker = content.querySelector('[data-page-title]');
         if (marker && marker.dataset.pageTitle) {
           document.title = marker.dataset.pageTitle;

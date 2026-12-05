@@ -78,25 +78,28 @@ type Service struct {
 }
 
 type DetectedProvider struct {
-	ID   string
-	Name string
+	ID       string
+	Name     string
+	IconFile string
 }
 
-// ProviderEvidence records a distinctive response header seen on a crawled endpoint.
+// ProviderEvidence records a distinctive signal seen on a crawled endpoint.
 type ProviderEvidence struct {
 	ProviderID   string
 	ProviderName string
+	SignalKind   string
 	Header       string
 	Endpoint     string
 	URL          string
 }
 
 type ProviderEvidenceRow struct {
-	Provider string
-	Header   string
-	OIDC     bool
-	OAuth    bool
-	JWKS     bool
+	Provider   string
+	SignalKind string
+	Header     string
+	OIDC       bool
+	OAuth      bool
+	JWKS       bool
 }
 
 // AliasDisplay holds an alias domain and its OIDC discovery URL for template rendering.
@@ -115,7 +118,7 @@ type ServicePageData struct {
 	ProviderEvidenceRows  []ProviderEvidenceRow
 }
 
-// DistributionRow represents one row in a key family or algorithm distribution table.
+// DistributionRow represents one row in a key family, curve, or algorithm distribution table.
 type DistributionRow struct {
 	Label                 string
 	Code                  string
@@ -128,6 +131,7 @@ type DistributionRow struct {
 	KeyCountFormatted     string
 	KeyPercent            string
 	IsPostQuantum         bool
+	IsECC256              bool
 }
 
 // AlgorithmStats holds high-level active key and algorithm statistics from jwks-observer.
@@ -141,9 +145,18 @@ type AlgorithmStats struct {
 	ActiveKeyCountFormatted  string
 	RetiredKeyCount          int
 	RetiredKeyCountFormatted string
+	P256Services             int
+	P256ServicePercent       string
+	P256Keys                 int
+	P256KeysFormatted        string
+	ECC256Services           int
+	ECC256ServicePercent     string
+	ECC256Keys               int
+	ECC256KeysFormatted      string
 	PostQuantumServices      int
 	PostQuantumKeys          int
 	KeyFamilies              []DistributionRow
+	Curves                   []DistributionRow
 	Algorithms               []DistributionRow
 }
 
@@ -155,23 +168,26 @@ type serviceKeyData struct {
 	jwksOK        bool
 }
 
-// HomeData holds summary counts for the catalog landing page.
+// HomeData holds summary counts and statistics for the catalog home and overview tabs.
 type HomeData struct {
 	TotalServices       int
 	OIDCCount           int
 	OAuthCount          int
 	ProviderSignalCount int
+	ActiveTab           string
+	ProviderStats       ProviderStats
 	AlgorithmStats      AlgorithmStats
 }
 
 // Data holds the list of services and content
 type Data struct {
-	Services        []Service     `yaml:"services"`
-	Content         template.HTML // Added Content field
-	PageTitle       string        `yaml:"-"`
-	ActiveServiceID string        `yaml:"-"`
-	TotalServices   int           `yaml:"-"`
-	LastUpdated     string        `yaml:"-"`
+	Services          []Service     `yaml:"services"`
+	FeaturedProviders []ProviderRow `yaml:"-"`
+	Content           template.HTML // Added Content field
+	PageTitle         string        `yaml:"-"`
+	ActiveServiceID   string        `yaml:"-"`
+	TotalServices     int           `yaml:"-"`
+	LastUpdated       string        `yaml:"-"`
 }
 
 // SitemapURL represents a single URL entry in sitemap.xml
@@ -358,6 +374,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("Error parsing home template: %v", err)
 	}
+	providersTemplate, err := template.ParseFiles("templates/providers.html")
+	if err != nil {
+		log.Fatalf("Error parsing providers template: %v", err)
+	}
+	algorithmsTemplate, err := template.ParseFiles("templates/algorithms.html")
+	if err != nil {
+		log.Fatalf("Error parsing algorithms template: %v", err)
+	}
+	providerTemplate, err := template.ParseFiles("templates/provider.html")
+	if err != nil {
+		log.Fatalf("Error parsing provider template: %v", err)
+	}
 	navTemplate, err := template.ParseFiles("templates/nav.html")
 	if err != nil {
 		log.Fatalf("Error parsing nav template: %v", err)
@@ -386,15 +414,16 @@ func main() {
 	if err := os.MkdirAll(filepath.Join(outputDir, "providers"), 0755); err != nil {
 		log.Fatalf("Error creating provider assets directory: %v", err)
 	}
-	for _, name := range []string{"okta", "auth0", "salesforce", "ping"} {
-		if err := copyFile(filepath.Join("assets", "providers", name+".svg"), filepath.Join(outputDir, "providers", name+".svg")); err != nil {
-			log.Fatalf("Error copying %s logo: %v", name, err)
+	for _, def := range providerDefinitions {
+		if err := copyFile(filepath.Join("assets", "providers", def.IconFile), filepath.Join(outputDir, "providers", def.IconFile)); err != nil {
+			log.Fatalf("Error copying %s logo (%s): %v", def.ID, def.IconFile, err)
 		}
 	}
 
 	lastUpdated := time.Now().UTC().Format(time.RFC3339)
 	homeData := HomeData{
 		TotalServices: len(data.Services),
+		ActiveTab:     "overview",
 	}
 	for _, service := range data.Services {
 		if service.OpenIDConfiguration != "" {
@@ -407,33 +436,73 @@ func main() {
 			homeData.ProviderSignalCount++
 		}
 	}
+	var providerPages map[string]ProviderPageData
 	if observerPath != "" {
 		homeData.AlgorithmStats = computeAlgorithmStats(data.Services, serviceKeys)
+		homeData.ProviderStats, providerPages = computeProviderStats(data.Services, serviceKeys, true)
+	} else {
+		homeData.ProviderStats, providerPages = computeProviderStats(data.Services, nil, false)
 	}
 
-	// Generate main index.html with home content
-	indexFile := filepath.Join(outputDir, "index.html")
-	indexOut, err := os.Create(indexFile)
-	if err != nil {
-		log.Fatalf("Error creating index file: %v", err)
-	}
-	defer indexOut.Close()
-
-	contentBuffer := new(bytes.Buffer)
-	if err := homeTemplate.Execute(contentBuffer, homeData); err != nil {
-		log.Fatalf("Error executing home template: %v", err)
+	// Featured providers for the sidebar filter dropdown. When building without
+	// observer data, fall back to the core registry entries so the UI stays valid.
+	featuredProviders := homeData.ProviderStats.FeaturedProviders
+	if len(featuredProviders) == 0 && observerPath == "" {
+		for _, def := range providerDefinitions {
+			featuredProviders = append(featuredProviders, ProviderRow{ProviderDefinition: def, Featured: true})
+		}
 	}
 
-	mainData := Data{
-		Services:      data.Services,
-		Content:       template.HTML(contentBuffer.String()), // Assign Content
-		PageTitle:     "JWKS Catalog — UnitVectorY-Labs",
-		TotalServices: len(data.Services),
-		LastUpdated:   lastUpdated,
+	renderStandaloneAndSnippet := func(snippetName, pageName, pageTitle string, tmpl *template.Template, tmplData any) {
+		buf := new(bytes.Buffer)
+		if err := tmpl.Execute(buf, tmplData); err != nil {
+			log.Fatalf("Error executing template for %s: %v", pageName, err)
+		}
+		if err := os.WriteFile(filepath.Join(snippetsDir, snippetName), buf.Bytes(), 0644); err != nil {
+			log.Fatalf("Error writing snippet %s: %v", snippetName, err)
+		}
+		pageOut, err := os.Create(filepath.Join(outputDir, pageName))
+		if err != nil {
+			log.Fatalf("Error creating page %s: %v", pageName, err)
+		}
+		defer pageOut.Close()
+		shellData := Data{
+			Services:          data.Services,
+			FeaturedProviders: featuredProviders,
+			Content:           template.HTML(buf.String()),
+			PageTitle:         pageTitle,
+			TotalServices:     len(data.Services),
+			LastUpdated:       lastUpdated,
+		}
+		if err := mainTemplate.Execute(pageOut, shellData); err != nil {
+			log.Fatalf("Error executing main template for %s: %v", pageName, err)
+		}
 	}
 
-	if err := mainTemplate.Execute(indexOut, mainData); err != nil {
-		log.Fatalf("Error executing main template: %v", err)
+	// Generate home overview, providers tab, and algorithms tab (both full pages and HTMX snippets)
+	renderStandaloneAndSnippet("home.html", "index.html", "JWKS Catalog — UnitVectorY-Labs", homeTemplate, homeData)
+
+	providersTabData := homeData
+	providersTabData.ActiveTab = "providers"
+	renderStandaloneAndSnippet("providers.html", "providers.html", "Identity Providers — JWKS Catalog — UnitVectorY-Labs", providersTemplate, providersTabData)
+
+	algorithmsTabData := homeData
+	algorithmsTabData.ActiveTab = "algorithms"
+	renderStandaloneAndSnippet("algorithms.html", "algorithms.html", "Key Algorithms — JWKS Catalog — UnitVectorY-Labs", algorithmsTemplate, algorithmsTabData)
+
+	// Generate dedicated provider pages for every observed provider
+	for _, row := range homeData.ProviderStats.AllObservedProviders {
+		pageData, ok := providerPages[row.ID]
+		if !ok {
+			continue
+		}
+		renderStandaloneAndSnippet(
+			"provider-"+row.ID+".html",
+			"provider-"+row.ID+".html",
+			row.Name+" — Identity Provider — JWKS Catalog — UnitVectorY-Labs",
+			providerTemplate,
+			pageData,
+		)
 	}
 
 	// Generate nav.html
@@ -450,18 +519,6 @@ func main() {
 
 	if err := navTemplate.Execute(navOut, navData); err != nil {
 		log.Fatalf("Error executing nav template: %v", err)
-	}
-
-	// Save home.html to services directory
-	homeServiceFile := filepath.Join(snippetsDir, "home.html")
-	homeServiceOut, err := os.Create(homeServiceFile)
-	if err != nil {
-		log.Fatalf("Error creating home service file: %v", err)
-	}
-	defer homeServiceOut.Close()
-
-	if err := homeTemplate.Execute(homeServiceOut, homeData); err != nil {
-		log.Fatalf("Error executing home template for services: %v", err)
 	}
 
 	// Generate services for each service
@@ -517,12 +574,13 @@ func main() {
 		defer serviceOut.Close()
 
 		serviceData := Data{
-			Services:        data.Services,
-			Content:         template.HTML(snippetBuffer.String()), // Assign snippet content
-			PageTitle:       service.Name + " — JWKS Catalog — UnitVectorY-Labs",
-			ActiveServiceID: service.Id,
-			TotalServices:   len(data.Services),
-			LastUpdated:     lastUpdated,
+			Services:          data.Services,
+			FeaturedProviders: featuredProviders,
+			Content:           template.HTML(snippetBuffer.String()), // Assign snippet content
+			PageTitle:         service.Name + " — JWKS Catalog — UnitVectorY-Labs",
+			ActiveServiceID:   service.Id,
+			TotalServices:     len(data.Services),
+			LastUpdated:       lastUpdated,
 		}
 
 		if err := mainTemplate.Execute(serviceOut, serviceData); err != nil {
@@ -556,86 +614,18 @@ func loadServices(filename string) (*Data, error) {
 	return &data, nil
 }
 
-// loadProviderEvidence uses only headers from successful observer fetches. Failed
-// fetches may leave an older headers file behind, so status.json is authoritative.
-func loadProviderEvidence(service *Service, observerPath string) error {
-	base := filepath.Join(observerPath, "data", service.Id)
-	statusData, err := os.ReadFile(filepath.Join(base, "status.json"))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var statuses map[string]struct {
-		StatusCode int `json:"status_code"`
-	}
-	if err := json.Unmarshal(statusData, &statuses); err != nil {
-		return err
-	}
-	endpoints := []struct{ key, file, label, url string }{
-		{"oidc", "oidc-headers.json", "OpenID configuration", service.OpenIDConfiguration},
-		{"oauth_authorization_server", "oauth-authorization-server-headers.json", "OAuth 2.0 authorization server metadata", service.OAuthAuthorizationServerURI},
-		{"jwks", "jwks-headers.json", "JWKS", service.JWKSURI},
-	}
-	providerHeaders := map[string]DetectedProvider{
-		"x-auth0-l":                 {"auth0", "Auth0"},
-		"x-auth0-requestid":         {"auth0", "Auth0"},
-		"x-okta-request-id":         {"okta", "Okta"},
-		"x-sfdc-edge-cache":         {"salesforce", "Salesforce"},
-		"x-sfdc-request-id":         {"salesforce", "Salesforce"},
-		"x-forgerock-transactionid": {"ping", "ForgeRock / Ping"},
-	}
-	providers := make(map[string]DetectedProvider)
-	for _, endpoint := range endpoints {
-		if endpoint.url == "" || statuses[endpoint.key].StatusCode != 200 {
-			continue
-		}
-		content, err := os.ReadFile(filepath.Join(base, endpoint.file))
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		var headers map[string]string
-		if err := json.Unmarshal(content, &headers); err != nil {
-			return fmt.Errorf("%s: %w", endpoint.file, err)
-		}
-		for header, value := range headers {
-			provider, ok := providerHeaders[strings.ToLower(header)]
-			if !ok || value != "[present]" {
-				continue
-			}
-			providers[provider.ID] = provider
-			service.ProviderEvidence = append(service.ProviderEvidence, ProviderEvidence{provider.ID, provider.Name, header, endpoint.label, endpoint.url})
-		}
-	}
-	sort.Slice(service.ProviderEvidence, func(i, j int) bool {
-		a, b := service.ProviderEvidence[i], service.ProviderEvidence[j]
-		if a.ProviderName != b.ProviderName {
-			return a.ProviderName < b.ProviderName
-		}
-		if a.Header != b.Header {
-			return a.Header < b.Header
-		}
-		return a.Endpoint < b.Endpoint
-	})
-	for _, provider := range providers {
-		service.Providers = append(service.Providers, provider)
-	}
-	sort.Slice(service.Providers, func(i, j int) bool { return service.Providers[i].Name < service.Providers[j].Name })
-	return nil
-}
-
 func providerEvidenceRows(evidence []ProviderEvidence) []ProviderEvidenceRow {
-	byHeader := make(map[string]*ProviderEvidenceRow)
+	bySignal := make(map[string]*ProviderEvidenceRow)
 	for _, item := range evidence {
-		key := item.ProviderID + ":" + item.Header
-		row := byHeader[key]
+		key := item.ProviderID + ":" + item.SignalKind + ":" + item.Header
+		row := bySignal[key]
 		if row == nil {
-			row = &ProviderEvidenceRow{Provider: item.ProviderName, Header: item.Header}
-			byHeader[key] = row
+			kind := item.SignalKind
+			if kind == "" {
+				kind = "Response header"
+			}
+			row = &ProviderEvidenceRow{Provider: item.ProviderName, SignalKind: kind, Header: item.Header}
+			bySignal[key] = row
 		}
 		switch item.Endpoint {
 		case "OpenID configuration":
@@ -646,13 +636,16 @@ func providerEvidenceRows(evidence []ProviderEvidence) []ProviderEvidenceRow {
 			row.JWKS = true
 		}
 	}
-	rows := make([]ProviderEvidenceRow, 0, len(byHeader))
-	for _, row := range byHeader {
+	rows := make([]ProviderEvidenceRow, 0, len(bySignal))
+	for _, row := range bySignal {
 		rows = append(rows, *row)
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Provider != rows[j].Provider {
 			return rows[i].Provider < rows[j].Provider
+		}
+		if rows[i].SignalKind != rows[j].SignalKind {
+			return rows[i].SignalKind < rows[j].SignalKind
 		}
 		return rows[i].Header < rows[j].Header
 	})
@@ -930,6 +923,8 @@ func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData
 
 	familyServices := make(map[string]int)
 	familyKeys := make(map[string]int)
+	curveServiceSets := make(map[string]map[string]bool)
+	curveKeys := make(map[string]int)
 	algServiceSets := make(map[string]map[string]bool)
 	algKeys := make(map[string]int)
 
@@ -948,6 +943,8 @@ func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData
 
 		seenFamilies := make(map[string]bool)
 		serviceHasPQ := false
+		serviceHasP256 := false
+		serviceHasECC256 := false
 
 		for _, key := range kd.activeKeys {
 			stats.ActiveKeyCount++
@@ -955,6 +952,14 @@ func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData
 			if isPQ {
 				stats.PostQuantumKeys++
 				serviceHasPQ = true
+			}
+			if isP256Key(key.Kty, key.Crv, key.Alg) {
+				stats.P256Keys++
+				serviceHasP256 = true
+			}
+			if isECC256Key(key.Kty, key.Crv, key.Alg) {
+				stats.ECC256Keys++
+				serviceHasECC256 = true
 			}
 
 			fam := strings.TrimSpace(key.Kty)
@@ -966,6 +971,14 @@ func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData
 			familyKeys[fam]++
 			seenFamilies[fam] = true
 
+			if crv := strings.TrimSpace(key.Crv); crv != "" {
+				curveKeys[crv]++
+				if curveServiceSets[crv] == nil {
+					curveServiceSets[crv] = make(map[string]bool)
+				}
+				curveServiceSets[crv][service.Id] = true
+			}
+
 			alg := strings.TrimSpace(key.Alg)
 			algKeys[alg]++
 			if algServiceSets[alg] == nil {
@@ -976,6 +989,12 @@ func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData
 
 		if serviceHasPQ {
 			stats.PostQuantumServices++
+		}
+		if serviceHasP256 {
+			stats.P256Services++
+		}
+		if serviceHasECC256 {
+			stats.ECC256Services++
 		}
 		if len(seenFamilies) > 1 {
 			stats.MultiFamilyServices++
@@ -991,6 +1010,10 @@ func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData
 	stats.Available = true
 	stats.ActiveKeyCountFormatted = formatInt(stats.ActiveKeyCount)
 	stats.RetiredKeyCountFormatted = formatInt(stats.RetiredKeyCount)
+	stats.P256ServicePercent = formatPercent(stats.P256Services, stats.ServicesWithActiveKeys)
+	stats.P256KeysFormatted = formatInt(stats.P256Keys)
+	stats.ECC256ServicePercent = formatPercent(stats.ECC256Services, stats.ServicesWithActiveKeys)
+	stats.ECC256KeysFormatted = formatInt(stats.ECC256Keys)
 
 	// Build key family distribution rows (classical families sorted by service count, then PQC)
 	familyMeta := map[string]struct{ label, code, detail string }{
@@ -1054,6 +1077,57 @@ func computeAlgorithmStats(services []Service, keyData map[string]serviceKeyData
 		KeyPercent:            formatPercent(stats.PostQuantumKeys, stats.ActiveKeyCount),
 		IsPostQuantum:         true,
 	})
+
+	// Build elliptic curve distribution (highlighting 256-bit curves)
+	curveMeta := map[string]struct {
+		label  string
+		detail string
+		is256  bool
+	}{
+		"P-256":     {"NIST P-256", "256-bit EC (secp256r1 / ES256) — targeted by 2026–2027 deprecation advisories", true},
+		"Ed25519":   {"Ed25519", "256-bit OKP (EdDSA / Curve25519)", true},
+		"X25519":    {"X25519", "256-bit OKP key agreement (Curve25519)", true},
+		"secp256k1": {"secp256k1", "256-bit EC (ES256K)", true},
+		"P-384":     {"NIST P-384", "384-bit EC (secp384r1 / ES384)", false},
+		"P-521":     {"NIST P-521", "521-bit EC (secp521r1 / ES512)", false},
+		"Ed448":     {"Ed448", "448-bit OKP (EdDSA)", false},
+	}
+	var curveNames []string
+	for crv := range curveServiceSets {
+		curveNames = append(curveNames, crv)
+	}
+	sort.Slice(curveNames, func(i, j int) bool {
+		a, b := curveNames[i], curveNames[j]
+		if len(curveServiceSets[a]) != len(curveServiceSets[b]) {
+			return len(curveServiceSets[a]) > len(curveServiceSets[b])
+		}
+		if curveKeys[a] != curveKeys[b] {
+			return curveKeys[a] > curveKeys[b]
+		}
+		return a < b
+	})
+	for _, crv := range curveNames {
+		sc := len(curveServiceSets[crv])
+		kc := curveKeys[crv]
+		meta, ok := curveMeta[crv]
+		label, detail, is256 := crv, "", isECC256Key("", crv, "")
+		if ok {
+			label, detail, is256 = meta.label, meta.detail, meta.is256
+		}
+		stats.Curves = append(stats.Curves, DistributionRow{
+			Label:                 label,
+			Code:                  crv,
+			Detail:                detail,
+			ServiceCount:          sc,
+			ServiceCountFormatted: formatInt(sc),
+			ServicePercent:        formatPercent(sc, stats.ServicesWithActiveKeys),
+			ServiceBarPct:         formatBarPct(sc, stats.ServicesWithActiveKeys),
+			KeyCount:              kc,
+			KeyCountFormatted:     formatInt(kc),
+			KeyPercent:            formatPercent(kc, stats.ActiveKeyCount),
+			IsECC256:              is256,
+		})
+	}
 
 	// Build top declared algorithms distribution (top 6 + Other declared + Unspecified)
 	var declaredAlgs []string

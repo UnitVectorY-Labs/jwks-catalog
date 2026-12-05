@@ -1,0 +1,153 @@
+<div data-page-title="Identity Providers — JWKS Catalog — UnitVectorY-Labs" data-service-id="">
+  <nav class="uvy-tabs catalog-tabs" aria-label="Catalog views">
+    <a class="catalog-tab" href="./index.html" hx-get="./snippets/home.html" hx-target="#content" hx-push-url="./index.html">Overview</a>
+    <a class="catalog-tab" aria-current="page" href="./providers.html" hx-get="./snippets/providers.html" hx-target="#content" hx-push-url="./providers.html">Identity providers{{if .ProviderStats.Available}} <span class="uvy-count">{{.ProviderStats.FeaturedProviderCount}}</span>{{end}}</a>
+    <a class="catalog-tab" href="./algorithms.html" hx-get="./snippets/algorithms.html" hx-target="#content" hx-push-url="./algorithms.html">Key algorithms</a>
+  </nav>
+
+  <div class="uvy-page-header">
+    <div>
+      <h1>Identity provider signals</h1>
+      <p class="uvy-lead">Programmatic identification of managed identity platforms and self-hosted OIDC implementations across the catalog using crawled HTTP headers, OIDC/OAuth discovery metadata, and endpoint URL patterns.</p>
+    </div>
+  </div>
+
+  {{- if .ProviderStats.Available}}
+  <dl class="uvy-stats">
+    <div>
+      <dt>Identified services</dt>
+      <dd>{{.ProviderStats.IdentifiedServices}} <span class="stat-sub">({{.ProviderStats.IdentifiedPercent}})</span></dd>
+    </div>
+    <div>
+      <dt>Featured providers</dt>
+      <dd>{{.ProviderStats.FeaturedProviderCount}}</dd>
+    </div>
+    <div>
+      <dt>Long-tail tracked</dt>
+      <dd>{{.ProviderStats.LongTailProviderCount}}</dd>
+    </div>
+    <div>
+      <dt>Unidentified / Other</dt>
+      <dd>{{.ProviderStats.OtherServices}}</dd>
+    </div>
+  </dl>
+
+  <section class="uvy-panel" aria-labelledby="featured-providers-title">
+    <div class="uvy-panel__header">
+      <h2 id="featured-providers-title">Featured providers (&ge; {{.ProviderStats.Threshold}} services)</h2>
+    </div>
+    <p>Providers reaching at least <strong>{{.ProviderStats.Threshold}}</strong> cataloged services appear on the Overview page and in the left sidebar filter. Select any provider to view its crawl statistics, detection criteria, and matched services.</p>
+    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Featured identity providers" tabindex="0">
+      <table class="alg-stats-table uvy-table--comparison">
+        <caption class="sr-only">Featured identity providers observed in the JWKS catalog</caption>
+        <thead>
+          <tr>
+            <th scope="col">Provider</th>
+            <th scope="col" class="alg-share-col">Services</th>
+            <th scope="col">Primary algorithm</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .ProviderStats.FeaturedProviders}}
+          <tr>
+            <th scope="row">
+              <a class="provider-table-link" href="./provider-{{.ID | urlquery}}.html" hx-get="./snippets/provider-{{.ID | urlquery}}.html" hx-target="#content" hx-push-url="./provider-{{.ID | urlquery}}.html">
+                <img class="provider-icon" src="./providers/{{.IconFile}}" alt="" width="16" height="16">
+                <span class="provider-table-text">{{.Name}}</span>
+              </a>
+              <div class="alg-detail">{{.Category}}</div>
+            </th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
+                <span class="alg-metric-pct">{{.ServicePercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill" style="width:{{.ServiceBarPct}}"></div>
+              </div>
+            </td>
+            <td class="provider-alg-cell"><code>{{.PrimaryAlgorithm}}</code></td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {{- if .ProviderStats.LongTailProviders}}
+  <section class="uvy-panel" aria-labelledby="long-tail-providers-title">
+    <div class="uvy-panel__header">
+      <h2 id="long-tail-providers-title">Additional tracked providers (&lt; {{.ProviderStats.Threshold}} services)</h2>
+      <span class="uvy-status uvy-status--info">{{.ProviderStats.LongTailProviderCount}} tracked</span>
+    </div>
+    <p>These providers are programmatically detected and displayed on individual service pages (with their sidebar icon), but are omitted from the sidebar filter dropdown until they reach at least {{.ProviderStats.Threshold}} cataloged services.</p>
+    <div class="table-wrap" role="region" aria-label="Long-tail tracked providers" tabindex="0">
+      <table class="provider-list-table uvy-table--comparison">
+        <caption class="sr-only">Tracked identity providers with fewer than {{.ProviderStats.Threshold}} cataloged services</caption>
+        <thead>
+          <tr>
+            <th scope="col">Provider</th>
+            <th scope="col">Category</th>
+            <th scope="col" class="num">Services</th>
+            <th scope="col">Primary algorithm</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .ProviderStats.LongTailProviders}}
+          <tr>
+            <th scope="row">
+              <a class="provider-table-link" href="./provider-{{.ID | urlquery}}.html" hx-get="./snippets/provider-{{.ID | urlquery}}.html" hx-target="#content" hx-push-url="./provider-{{.ID | urlquery}}.html">
+                <img class="provider-icon" src="./providers/{{.IconFile}}" alt="" width="16" height="16">
+                <span class="provider-table-text">{{.Name}}</span>
+              </a>
+            </th>
+            <td>{{.Category}}</td>
+            <td class="num">{{.ServiceCountFormatted}}</td>
+            <td><code>{{.PrimaryAlgorithm}}</code></td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{- end}}
+
+  <section class="uvy-panel" aria-labelledby="detection-rules-title">
+    <div class="uvy-panel__header">
+      <h2 id="detection-rules-title">Programmatic detection methodology</h2>
+    </div>
+    <p>Signals are evaluated deterministically from successful HTTP 200 crawl artifacts in <a href="https://github.com/UnitVectorY-Labs/jwks-observer" target="_blank" rel="noopener noreferrer">jwks-observer</a> (response headers, <code>oidc.json</code>, and <code>oauth-authorization-server.json</code>) combined with cataloged endpoint URLs.</p>
+    <div class="table-wrap" role="region" aria-label="Provider detection signals reference" tabindex="0">
+      <table class="provider-list-table">
+        <caption class="sr-only">Signals used to programmatically identify each identity provider</caption>
+        <thead>
+          <tr>
+            <th scope="col">Provider</th>
+            <th scope="col">Programmatic signals</th>
+            <th scope="col">Reference</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .ProviderStats.AllObservedProviders}}
+          <tr>
+            <th scope="row">
+              <a class="provider-table-link" href="./provider-{{.ID | urlquery}}.html" hx-get="./snippets/provider-{{.ID | urlquery}}.html" hx-target="#content" hx-push-url="./provider-{{.ID | urlquery}}.html">
+                <img class="provider-icon" src="./providers/{{.IconFile}}" alt="" width="16" height="16">
+                <span class="provider-table-text">{{.Name}}</span>
+              </a>
+            </th>
+            <td class="detection-summary-cell">{{.DetectionSummary}}</td>
+            <td><a href="{{.EvidenceSource}}" target="_blank" rel="noopener noreferrer">{{.EvidenceLabel}}</a></td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="uvy-hint provider-note">These are best-effort technical fingerprints, not verified vendor ownership. Reverse proxies and CDNs can strip or add headers, and custom endpoint routing can hide an underlying platform.</p>
+  </section>
+  {{- else}}
+  <section class="uvy-panel">
+    <p class="uvy-hint" style="margin-bottom:0">Provider signal statistics require observer crawl data (<code>JWKS_OBSERVER_PATH</code>) at build time.</p>
+  </section>
+  {{- end}}
+</div>
