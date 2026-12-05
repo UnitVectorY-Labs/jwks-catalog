@@ -12,11 +12,11 @@ import (
 )
 
 const (
-	// FeaturedProviderThreshold is the minimum number of matched services required
-	// for a detected provider to be highlighted on the home page and exposed in the
-	// sidebar filter dropdown. Providers below this threshold are still detected on
-	// individual service pages and automatically graduate once they reach it.
-	FeaturedProviderThreshold = 5
+	// SidebarProviderThreshold is the minimum number of matched services required
+	// for a provider to get its own option in the sidebar filter dropdown.
+	// Providers with fewer matched services are grouped under Miscellaneous in
+	// the sidebar filter while still listed individually across the catalog pages.
+	SidebarProviderThreshold = 5
 )
 
 // ProviderDefinition describes an identity provider or OIDC server implementation
@@ -42,7 +42,7 @@ type ProviderRow struct {
 	ServiceCountFormatted string
 	ServicePercent        string
 	ServiceBarPct         string
-	Featured              bool
+	InSidebarFilter       bool
 	ActiveServices        int
 	ActiveKeyCount        int
 	PrimaryAlgorithm      string
@@ -51,43 +51,39 @@ type ProviderRow struct {
 // ProviderStats aggregates catalog-wide provider identification metrics.
 type ProviderStats struct {
 	Available             bool
-	Threshold             int
 	TotalServices         int
 	IdentifiedServices    int
 	IdentifiedPercent     string
-	OtherServices         int
-	OtherPercent          string
-	OtherBarPct           string
-	FeaturedProviders     []ProviderRow
-	LongTailProviders     []ProviderRow
+	UnidentifiedServices  int
+	UnidentifiedPercent   string
+	UnidentifiedBarPct    string
+	MiscProviderServices  int
+	SidebarProviders      []ProviderRow
 	AllObservedProviders  []ProviderRow
-	TrackedProviderCount  int
-	FeaturedProviderCount int
-	LongTailProviderCount int
+	ObservedProviderCount int
 }
 
 // ProviderPageData holds everything needed to render a dedicated provider detail page.
 type ProviderPageData struct {
 	ProviderDefinition
-	Featured               bool
-	Threshold              int
-	TotalCatalogServices   int
-	ServiceCount           int
-	ServiceCountFormatted  string
-	ServicePercent         string
-	OIDCDiscoveryCount     int
-	OAuthMetadataCount     int
-	ActiveServices         int
-	ActiveKeyCount         int
-	ActiveKeyFormatted     string
-	AvgActiveKeys          string
-	MedianKeyAgeDays       int
-	HasKeyStats            bool
-	PrimaryAlgorithm       string
-	ECC256Services         int
-	ECC256Percent          string
-	Algorithms             []DistributionRow
-	Services               []Service
+	InSidebarFilter       bool
+	TotalCatalogServices  int
+	ServiceCount          int
+	ServiceCountFormatted string
+	ServicePercent        string
+	OIDCDiscoveryCount    int
+	OAuthMetadataCount    int
+	ActiveServices        int
+	ActiveKeyCount        int
+	ActiveKeyFormatted    string
+	AvgActiveKeys         string
+	MedianKeyAgeDays      int
+	HasKeyStats           bool
+	PrimaryAlgorithm      string
+	ECC256Services        int
+	ECC256Percent         string
+	Algorithms            []DistributionRow
+	Services              []Service
 }
 
 var (
@@ -253,7 +249,6 @@ var providerDefinitions = []ProviderDefinition{
 		EvidenceSource:   "https://github.com/panva/node-oidc-provider/blob/main/docs/README.md",
 		EvidenceLabel:    "node-oidc-provider docs",
 	},
-	// --- Long-tail tracked providers (< 5 services today; auto-graduate at threshold) ---
 	{
 		ID:               "akamai",
 		Name:             "Akamai Identity Cloud",
@@ -693,8 +688,6 @@ func loadProviderEvidence(service *Service, observerPath string) error {
 		addEvidence("node-oidc-provider", "OIDC metadata", "/jwks + /auth + /session/end", primaryLabel, primaryURL)
 	}
 
-	// --- Long-tail tracked providers ---
-
 	// Akamai Identity Cloud
 	for _, doc := range docs {
 		if jsonHasField(doc.data, "agent_smith_url") && jsonHasField(doc.data, "certs_uri") {
@@ -786,10 +779,8 @@ func loadProviderEvidence(service *Service, observerPath string) error {
 // dedicated page data for each observed provider.
 func computeProviderStats(services []Service, keyData map[string]serviceKeyData, available bool) (ProviderStats, map[string]ProviderPageData) {
 	stats := ProviderStats{
-		Available:            available,
-		Threshold:            FeaturedProviderThreshold,
-		TotalServices:        len(services),
-		TrackedProviderCount: len(providerDefinitions),
+		Available:     available,
+		TotalServices: len(services),
 	}
 	pages := make(map[string]ProviderPageData)
 	if !available || len(services) == 0 {
@@ -806,11 +797,12 @@ func computeProviderStats(services []Service, keyData map[string]serviceKeyData,
 		}
 	}
 
-	stats.OtherServices = stats.TotalServices - stats.IdentifiedServices
+	stats.UnidentifiedServices = stats.TotalServices - stats.IdentifiedServices
 	stats.IdentifiedPercent = formatPercent(stats.IdentifiedServices, stats.TotalServices)
-	stats.OtherPercent = formatPercent(stats.OtherServices, stats.TotalServices)
-	stats.OtherBarPct = formatBarPct(stats.OtherServices, stats.TotalServices)
+	stats.UnidentifiedPercent = formatPercent(stats.UnidentifiedServices, stats.TotalServices)
+	stats.UnidentifiedBarPct = formatBarPct(stats.UnidentifiedServices, stats.TotalServices)
 
+	sidebarProviderSet := make(map[string]bool)
 	for _, def := range providerDefinitions {
 		matched := servicesByProvider[def.ID]
 		if len(matched) == 0 {
@@ -822,7 +814,10 @@ func computeProviderStats(services []Service, keyData map[string]serviceKeyData,
 			return strings.ToLower(matched[i].Name) < strings.ToLower(matched[j].Name)
 		})
 
-		featured := len(matched) >= FeaturedProviderThreshold
+		inSidebar := len(matched) >= SidebarProviderThreshold
+		if inSidebar {
+			sidebarProviderSet[def.ID] = true
+		}
 
 		var oidcCount, oauthCount, activeServices, activeKeys, ecc256Services int
 		var keyAges []int
@@ -913,22 +908,19 @@ func computeProviderStats(services []Service, keyData map[string]serviceKeyData,
 			ServiceCountFormatted: formatInt(len(matched)),
 			ServicePercent:        formatPercent(len(matched), stats.TotalServices),
 			ServiceBarPct:         formatBarPct(len(matched), stats.TotalServices),
-			Featured:              featured,
+			InSidebarFilter:       inSidebar,
 			ActiveServices:        activeServices,
 			ActiveKeyCount:        activeKeys,
 			PrimaryAlgorithm:      primaryAlg,
 		}
 		stats.AllObservedProviders = append(stats.AllObservedProviders, row)
-		if featured {
-			stats.FeaturedProviders = append(stats.FeaturedProviders, row)
-		} else {
-			stats.LongTailProviders = append(stats.LongTailProviders, row)
+		if inSidebar {
+			stats.SidebarProviders = append(stats.SidebarProviders, row)
 		}
 
 		pages[def.ID] = ProviderPageData{
 			ProviderDefinition:    def,
-			Featured:              featured,
-			Threshold:             FeaturedProviderThreshold,
+			InSidebarFilter:       inSidebar,
 			TotalCatalogServices:  stats.TotalServices,
 			ServiceCount:          len(matched),
 			ServiceCountFormatted: formatInt(len(matched)),
@@ -949,6 +941,15 @@ func computeProviderStats(services []Service, keyData map[string]serviceKeyData,
 		}
 	}
 
+	for _, svc := range services {
+		for _, p := range svc.Providers {
+			if !sidebarProviderSet[p.ID] {
+				stats.MiscProviderServices++
+				break
+			}
+		}
+	}
+
 	sortRows := func(rows []ProviderRow) {
 		sort.Slice(rows, func(i, j int) bool {
 			if rows[i].ServiceCount != rows[j].ServiceCount {
@@ -958,11 +959,9 @@ func computeProviderStats(services []Service, keyData map[string]serviceKeyData,
 		})
 	}
 	sortRows(stats.AllObservedProviders)
-	sortRows(stats.FeaturedProviders)
-	sortRows(stats.LongTailProviders)
+	sortRows(stats.SidebarProviders)
 
-	stats.FeaturedProviderCount = len(stats.FeaturedProviders)
-	stats.LongTailProviderCount = len(stats.LongTailProviders)
+	stats.ObservedProviderCount = len(stats.AllObservedProviders)
 
 	return stats, pages
 }
