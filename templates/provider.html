@@ -1,0 +1,129 @@
+<div data-page-title="{{.Name}} — Identity Provider — JWKS Catalog — UnitVectorY-Labs" data-service-id="">
+  <nav class="uvy-breadcrumbs" aria-label="Breadcrumb">
+    <ol>
+      <li><a href="./index.html" hx-get="./snippets/home.html" hx-target="#content" hx-push-url="./index.html">catalog</a></li>
+      <li><a href="./providers.html" hx-get="./snippets/providers.html" hx-target="#content" hx-push-url="./providers.html">providers</a></li>
+      <li aria-current="page">{{.ID}}</li>
+    </ol>
+  </nav>
+
+  <div class="uvy-page-header provider-page-header">
+    <div class="provider-page-title">
+      <img class="provider-icon-lg" src="./providers/{{.IconFile}}" alt="" width="28" height="28">
+      <div>
+        <h1>{{.Name}}</h1>
+        <div class="provider-page-meta">
+          <span class="uvy-badge">{{.Category}}</span>
+          {{- if not .Featured}}
+          <span class="uvy-badge">Long-tail (&lt; {{.Threshold}} services)</span>
+          {{- end}}
+          <a href="{{.Website}}" target="_blank" rel="noopener noreferrer">Official documentation &nearr;</a>
+        </div>
+      </div>
+    </div>
+    {{- if .Featured}}
+    <button type="button" class="uvy-button uvy-button--small" data-filter-provider="{{.ID}}" data-requires-js hidden>Filter sidebar</button>
+    {{- end}}
+  </div>
+
+  <p class="uvy-lead" style="margin-top:0">{{.Summary}}</p>
+
+  <dl class="uvy-stats">
+    <div>
+      <dt>Matched services</dt>
+      <dd>{{.ServiceCountFormatted}} <span class="stat-sub">({{.ServicePercent}})</span></dd>
+    </div>
+    <div>
+      <dt>Primary algorithm</dt>
+      <dd class="stat-mono">{{.PrimaryAlgorithm}}</dd>
+    </div>
+    <div>
+      <dt>Avg active keys</dt>
+      <dd>{{.AvgActiveKeys}}</dd>
+    </div>
+    <div>
+      <dt>Median key age</dt>
+      <dd>{{if .HasKeyStats}}{{.MedianKeyAgeDays}}d{{else}}&mdash;{{end}}</dd>
+    </div>
+  </dl>
+
+  <section class="uvy-panel" aria-labelledby="provider-identification-title">
+    <div class="uvy-panel__header">
+      <h2 id="provider-identification-title">How it is identified</h2>
+    </div>
+    <p>{{.DetectionSummary}}</p>
+    <dl class="uvy-kv" style="margin-bottom:0">
+      <div>
+        <dt>Reference</dt>
+        <dd><a href="{{.EvidenceSource}}" target="_blank" rel="noopener noreferrer">{{.EvidenceLabel}}</a></dd>
+      </div>
+      <div>
+        <dt>Discovery coverage</dt>
+        <dd>{{.OIDCDiscoveryCount}} OIDC discovery &middot; {{.OAuthMetadataCount}} OAuth 2.0 metadata &middot; {{.ActiveServices}} active JWKS crawls ({{.ActiveKeyFormatted}} active keys)</dd>
+      </div>
+    </dl>
+    {{- if .Caveat}}
+    <p class="uvy-hint provider-note">{{.Caveat}}</p>
+    {{- end}}
+    {{- if not .Featured}}
+    <p class="uvy-hint provider-note">This provider currently matches fewer than {{.Threshold}} services, so it is shown on individual service pages but omitted from the sidebar filter dropdown. It will automatically appear in the filter once it reaches {{.Threshold}} services.</p>
+    {{- end}}
+  </section>
+
+  {{- if .Algorithms}}
+  <section class="uvy-panel" aria-labelledby="provider-algs-title">
+    <div class="uvy-panel__header">
+      <h2 id="provider-algs-title">Observed signing algorithms</h2>
+      {{- if gt .ECC256Services 0}}
+      <span class="uvy-status uvy-status--warn">{{.ECC256Services}} using 256-bit ECC ({{.ECC256Percent}})</span>
+      {{- end}}
+    </div>
+    <div class="table-wrap" role="region" aria-label="Observed algorithms for {{.Name}}" tabindex="0">
+      <table class="alg-stats-table uvy-table--comparison">
+        <caption class="sr-only">Active signing algorithms observed across {{.Name}} services</caption>
+        <thead>
+          <tr>
+            <th scope="col">Algorithm / curve</th>
+            <th scope="col" class="alg-share-col">Services</th>
+            <th scope="col" class="num">Active keys</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{- range .Algorithms}}
+          <tr>
+            <th scope="row"><span class="uvy-badge">{{.Code}}</span></th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
+                <span class="alg-metric-pct">{{.ServicePercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill" style="width:{{.ServiceBarPct}}"></div>
+              </div>
+            </td>
+            <td class="num alg-keys-cell">
+              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
+              <span class="alg-metric-pct">{{.KeyPercent}}</span>
+            </td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{- end}}
+
+  <section class="uvy-panel" aria-labelledby="provider-services-title">
+    <div class="uvy-panel__header">
+      <h2 id="provider-services-title">Matched services</h2>
+      <span class="uvy-count">{{.ServiceCountFormatted}}</span>
+    </div>
+    <ul class="provider-service-grid">
+      {{- range .Services}}
+      <li>
+        <a href="./service-{{.Id | urlquery}}.html" hx-get="./snippets/{{.Id | urlquery}}.html" hx-target="#content" hx-push-url="./service-{{.Id | urlquery}}.html">{{.Name}}</a>
+      </li>
+      {{- end}}
+    </ul>
+  </section>
+</div>

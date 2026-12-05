@@ -59,7 +59,7 @@ func TestLoadMultipleProviderEvidence(t *testing.T) {
 	if err := loadProviderEvidence(&service, root); err != nil {
 		t.Fatal(err)
 	}
-	if len(service.Providers) != 3 || service.Providers[0].ID != "ping" || service.Providers[1].ID != "okta" || service.Providers[2].ID != "salesforce" {
+	if len(service.Providers) != 3 || service.Providers[0].ID != "okta" || service.Providers[1].ID != "ping" || service.Providers[2].ID != "salesforce" {
 		t.Fatalf("unexpected provider matches: %#v", service.Providers)
 	}
 	rows := providerEvidenceRows(service.ProviderEvidence)
@@ -246,5 +246,336 @@ func TestLoadServiceKeyData(t *testing.T) {
 	}
 	if len(kd.activeKeys) != 1 || len(kd.inactiveKeys) != 1 || kd.inactiveTotal != 1 {
 		t.Fatalf("unexpected key data: %#v", kd)
+	}
+}
+
+func TestProviderIconsExist(t *testing.T) {
+	seenIDs := make(map[string]bool)
+	for _, def := range providerDefinitions {
+		if def.ID == "" || def.Name == "" || def.IconFile == "" {
+			t.Fatalf("incomplete provider definition: %#v", def)
+		}
+		if seenIDs[def.ID] {
+			t.Fatalf("duplicate provider ID: %s", def.ID)
+		}
+		seenIDs[def.ID] = true
+		iconPath := filepath.Join("assets", "providers", def.IconFile)
+		info, err := os.Stat(iconPath)
+		if err != nil {
+			t.Errorf("missing icon asset %s for provider %s: %v", iconPath, def.ID, err)
+			continue
+		}
+		if info.Size() == 0 {
+			t.Errorf("empty icon asset %s for provider %s", iconPath, def.ID)
+		}
+	}
+}
+
+func TestLoadProviderEvidenceMetadataAndURLs(t *testing.T) {
+	tests := []struct {
+		name         string
+		service      Service
+		statusJSON   string
+		oidcJSON     string
+		oidcHeaders  string
+		wantProvider string
+	}{
+		{
+			name: "Auth0 via mfa_challenge_endpoint when headers stripped",
+			service: Service{
+				Id:                  "auth0-proxy",
+				OpenIDConfiguration: "https://auth.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://auth.example.com/.well-known/jwks.json",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://auth.example.com/","mfa_challenge_endpoint":"https://auth.example.com/mfa/challenge"}`,
+			wantProvider: "auth0",
+		},
+		{
+			name: "Okta via /oauth2/v1/keys without header",
+			service: Service{
+				Id:                  "okta-path",
+				OpenIDConfiguration: "https://login.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://login.example.com/oauth2/v1/keys",
+			},
+			statusJSON:   `{"oidc":{"status_code":403},"jwks":{"status_code":403}}`,
+			wantProvider: "okta",
+		},
+		{
+			name: "Okta id.okta.com hosted on Auth0 stays Auth0 only",
+			service: Service{
+				Id:                  "okta-id",
+				OpenIDConfiguration: "https://id.okta.com/.well-known/openid-configuration",
+				JWKSURI:             "https://id.okta.com/.well-known/jwks.json",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcHeaders:  `{"X-Auth0-L":"[present]","X-Auth0-RequestId":"[present]"}`,
+			wantProvider: "auth0",
+		},
+		{
+			name: "Shopify merchant issuer",
+			service: Service{
+				Id:                  "merchant-shop",
+				OpenIDConfiguration: "https://shopify.com/authentication/123456/oauth/.well-known/openid-configuration",
+				JWKSURI:             "https://shopify.com/authentication/123456/.well-known/jwks.json",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://shopify.com/authentication/123456","protected_resources":["https://shopify.com/123456"]}`,
+			wantProvider: "shopify",
+		},
+		{
+			name: "Duende IdentityServer via jwks path",
+			service: Service{
+				Id:                  "duende-svc",
+				OpenIDConfiguration: "https://id.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://id.example.com/.well-known/openid-configuration/jwks",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://id.example.com","authorization_endpoint":"https://id.example.com/connect/authorize"}`,
+			wantProvider: "duende",
+		},
+		{
+			name: "PingFederate via ping metadata and /pf/JWKS",
+			service: Service{
+				Id:                  "pingfed-svc",
+				OpenIDConfiguration: "https://sso.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://sso.example.com/pf/JWKS",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://sso.example.com","authorization_endpoint":"https://sso.example.com/as/authorization.oauth2","ping_end_session_endpoint":"https://sso.example.com/idp/startSLO.ping"}`,
+			wantProvider: "ping",
+		},
+		{
+			name: "Ory Hydra via credentials_endpoint_draft_00",
+			service: Service{
+				Id:                  "ory-svc",
+				OpenIDConfiguration: "https://auth.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://auth.example.com/.well-known/jwks.json",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://auth.example.com","authorization_endpoint":"https://auth.example.com/oauth2/auth","end_session_endpoint":"https://auth.example.com/oauth2/sessions/logout","credentials_endpoint_draft_00":"https://auth.example.com/credentials"}`,
+			wantProvider: "ory",
+		},
+		{
+			name: "OpenIddict via Umbraco endpoints",
+			service: Service{
+				Id:                  "umbraco-svc",
+				OpenIDConfiguration: "https://www.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://www.example.com/.well-known/jwks",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://www.example.com/","authorization_endpoint":"https://www.example.com/umbraco/delivery/api/v1/security/member/authorize"}`,
+			wantProvider: "openiddict",
+		},
+		{
+			name: "Doorkeeper via /oauth/discovery/keys",
+			service: Service{
+				Id:                  "doorkeeper-svc",
+				OpenIDConfiguration: "https://app.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://app.example.com/oauth/discovery/keys",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://app.example.com","authorization_endpoint":"https://app.example.com/oauth/authorize"}`,
+			wantProvider: "doorkeeper",
+		},
+		{
+			name: "Salesforce via OIDC paths when Cloudflare strips headers",
+			service: Service{
+				Id:                  "sfdc-proxy",
+				OpenIDConfiguration: "https://login.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://login.example.com/id/keys",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://login.example.com","authorization_endpoint":"https://login.example.com/services/oauth2/authorize"}`,
+			wantProvider: "salesforce",
+		},
+		{
+			name: "Shibboleth via /idp/profile/oidc/keyset",
+			service: Service{
+				Id:                  "shib-svc",
+				OpenIDConfiguration: "https://idp.example.edu/.well-known/openid-configuration",
+				JWKSURI:             "https://idp.example.edu/idp/profile/oidc/keyset",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://idp.example.edu","authorization_endpoint":"https://idp.example.edu/idp/profile/oidc/authorize"}`,
+			wantProvider: "shibboleth",
+		},
+		{
+			name: "Cloudflare Access via /cdn-cgi/access/certs",
+			service: Service{
+				Id:      "cf-access",
+				JWKSURI: "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
+			},
+			statusJSON:   `{"jwks":{"status_code":200}}`,
+			wantProvider: "cloudflare",
+		},
+		{
+			name: "WorkOS AuthKit via CSP and /oauth2/jwks",
+			service: Service{
+				Id:                  "workos-svc",
+				OpenIDConfiguration: "https://auth.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://auth.example.com/oauth2/jwks",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://auth.example.com","authorization_endpoint":"https://auth.example.com/oauth2/authorize","token_endpoint":"https://auth.example.com/oauth2/token"}`,
+			oidcHeaders:  `{"Content-Security-Policy":"frame-ancestors https://bolt.new https://lovable.dev https://replit.com https://riff.new https://v0.app"}`,
+			wantProvider: "workos",
+		},
+		{
+			name: "Spring Authorization Server",
+			service: Service{
+				Id:                  "spring-svc",
+				OpenIDConfiguration: "https://auth.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://auth.example.com/oauth2/jwks",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://auth.example.com","authorization_endpoint":"https://auth.example.com/oauth2/authorize","token_endpoint":"https://auth.example.com/oauth2/token","end_session_endpoint":"https://auth.example.com/connect/logout"}`,
+			wantProvider: "spring",
+		},
+		{
+			name: "node-oidc-provider",
+			service: Service{
+				Id:                  "node-oidc",
+				OpenIDConfiguration: "https://auth.example.com/.well-known/openid-configuration",
+				JWKSURI:             "https://auth.example.com/jwks",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcJSON:     `{"issuer":"https://auth.example.com","authorization_endpoint":"https://auth.example.com/auth","token_endpoint":"https://auth.example.com/token","end_session_endpoint":"https://auth.example.com/session/end"}`,
+			wantProvider: "node-oidc-provider",
+		},
+		{
+			name: "Keycloak long-tail detection",
+			service: Service{
+				Id:                  "keycloak-svc",
+				OpenIDConfiguration: "https://sso.example.com/realms/main/.well-known/openid-configuration",
+				JWKSURI:             "https://sso.example.com/realms/main/protocol/openid-connect/certs",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			wantProvider: "keycloak",
+		},
+		{
+			name: "Microsoft Entra ID via header",
+			service: Service{
+				Id:                  "entra-svc",
+				OpenIDConfiguration: "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
+				JWKSURI:             "https://login.microsoftonline.com/common/discovery/v2.0/keys",
+			},
+			statusJSON:   `{"oidc":{"status_code":200},"jwks":{"status_code":200}}`,
+			oidcHeaders:  `{"X-Ms-Ests-Server":"[present]"}`,
+			wantProvider: "entra",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "data", tc.service.Id)
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			write := func(name, body string) {
+				if body == "" {
+					return
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("status.json", tc.statusJSON)
+			write("oidc.json", tc.oidcJSON)
+			write("oidc-headers.json", tc.oidcHeaders)
+
+			svc := tc.service
+			if err := loadProviderEvidence(&svc, root); err != nil {
+				t.Fatal(err)
+			}
+			if len(svc.Providers) != 1 || svc.Providers[0].ID != tc.wantProvider {
+				t.Fatalf("got providers %#v, want [%s]", svc.Providers, tc.wantProvider)
+			}
+			if len(svc.ProviderEvidence) == 0 {
+				t.Fatalf("expected evidence rows for %s", tc.wantProvider)
+			}
+		})
+	}
+}
+
+func TestComputeProviderStatsThresholdAndPages(t *testing.T) {
+	var services []Service
+	keyData := make(map[string]serviceKeyData)
+
+	// 5 Okta services -> featured (>= FeaturedProviderThreshold)
+	for i := 0; i < FeaturedProviderThreshold; i++ {
+		id := "okta-" + string(rune('a'+i))
+		services = append(services, Service{
+			Id:                  id,
+			Name:                "Okta " + id,
+			OpenIDConfiguration: "https://" + id + ".example.com/.well-known/openid-configuration",
+			Providers:           []DetectedProvider{{ID: "okta", Name: "Okta", IconFile: "okta.svg"}},
+		})
+		keyData[id] = serviceKeyData{
+			jwksOK: true,
+			activeKeys: []KeyRecord{
+				{Kty: "RSA", Alg: "RS256", DaysActive: 100 + i*10},
+			},
+		}
+	}
+	// 2 Keycloak services -> long-tail (< FeaturedProviderThreshold)
+	for i := 0; i < 2; i++ {
+		id := "kc-" + string(rune('a'+i))
+		services = append(services, Service{
+			Id:        id,
+			Name:      "Keycloak " + id,
+			Providers: []DetectedProvider{{ID: "keycloak", Name: "Keycloak", IconFile: "keycloak.svg"}},
+		})
+		keyData[id] = serviceKeyData{
+			jwksOK: true,
+			activeKeys: []KeyRecord{
+				{Kty: "EC", Crv: "P-256", Alg: "ES256", DaysActive: 30},
+			},
+		}
+	}
+	// 1 unidentified service
+	services = append(services, Service{Id: "custom", Name: "Custom"})
+
+	stats, pages := computeProviderStats(services, keyData, true)
+	if !stats.Available {
+		t.Fatalf("expected stats to be available")
+	}
+	if stats.IdentifiedServices != 7 || stats.OtherServices != 1 {
+		t.Fatalf("unexpected counts: identified=%d other=%d", stats.IdentifiedServices, stats.OtherServices)
+	}
+	if len(stats.FeaturedProviders) != 1 || stats.FeaturedProviders[0].ID != "okta" {
+		t.Fatalf("unexpected featured providers: %#v", stats.FeaturedProviders)
+	}
+	if len(stats.LongTailProviders) != 1 || stats.LongTailProviders[0].ID != "keycloak" {
+		t.Fatalf("unexpected long-tail providers: %#v", stats.LongTailProviders)
+	}
+	kcPage, ok := pages["keycloak"]
+	if !ok || kcPage.Featured || kcPage.ServiceCount != 2 || kcPage.ECC256Services != 2 {
+		t.Fatalf("unexpected keycloak page data: %#v", kcPage)
+	}
+}
+
+func TestECC256DetectionAndCurveStats(t *testing.T) {
+	if !isP256Key("EC", "P-256", "") || !isP256Key("EC", "", "ES256") || isP256Key("EC", "P-384", "ES384") {
+		t.Fatalf("unexpected isP256Key results")
+	}
+	if !isECC256Key("OKP", "Ed25519", "EdDSA") || !isECC256Key("EC", "P-256", "ES256") || isECC256Key("RSA", "", "RS256") {
+		t.Fatalf("unexpected isECC256Key results")
+	}
+	services := []Service{{Id: "s1"}, {Id: "s2"}}
+	keyData := map[string]serviceKeyData{
+		"s1": {jwksOK: true, activeKeys: []KeyRecord{{Kty: "EC", Crv: "P-256", Alg: "ES256"}}},
+		"s2": {jwksOK: true, activeKeys: []KeyRecord{{Kty: "OKP", Crv: "Ed25519", Alg: "EdDSA"}, {Kty: "EC", Crv: "P-384", Alg: "ES384"}}},
+	}
+	stats := computeAlgorithmStats(services, keyData)
+	if stats.P256Services != 1 || stats.P256Keys != 1 {
+		t.Fatalf("unexpected P-256 stats: services=%d keys=%d", stats.P256Services, stats.P256Keys)
+	}
+	if stats.ECC256Services != 2 || stats.ECC256Keys != 2 {
+		t.Fatalf("unexpected ECC-256 stats: services=%d keys=%d", stats.ECC256Services, stats.ECC256Keys)
+	}
+	if len(stats.Curves) != 3 {
+		t.Fatalf("expected 3 curves (P-256, Ed25519, P-384), got %#v", stats.Curves)
 	}
 }

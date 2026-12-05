@@ -1,4 +1,10 @@
 <div data-page-title="JWKS Catalog — UnitVectorY-Labs" data-service-id="">
+  <nav class="uvy-tabs catalog-tabs" aria-label="Catalog views">
+    <a class="catalog-tab" aria-current="page" href="./index.html" hx-get="./snippets/home.html" hx-target="#content" hx-push-url="./index.html">Overview</a>
+    <a class="catalog-tab" href="./providers.html" hx-get="./snippets/providers.html" hx-target="#content" hx-push-url="./providers.html">Identity providers{{if .ProviderStats.Available}} <span class="uvy-count">{{.ProviderStats.FeaturedProviderCount}}</span>{{end}}</a>
+    <a class="catalog-tab" href="./algorithms.html" hx-get="./snippets/algorithms.html" hx-target="#content" hx-push-url="./algorithms.html">Key algorithms</a>
+  </nav>
+
   <div class="uvy-page-header">
     <p class="uvy-lead"><strong>JWKS Catalog</strong> is a centralized, open resource for developers and security professionals to locate, compare, and evaluate public JSON Web Key Set (JWKS) endpoints from popular services.</p>
   </div>
@@ -22,84 +28,32 @@
     </div>
   </dl>
 
-  {{- if .AlgorithmStats.Available}}
-  <section class="uvy-panel" aria-labelledby="algorithm-stats-title">
+  {{- if .ProviderStats.Available}}
+  <section class="uvy-panel" aria-labelledby="provider-distribution-title">
     <div class="uvy-panel__header">
-      <h2 id="algorithm-stats-title">Active key algorithms</h2>
-      {{- if eq .AlgorithmStats.PostQuantumKeys 0}}
-      <span class="uvy-status uvy-status--info">0 post-quantum keys observed</span>
-      {{- else}}
-      <span class="uvy-status uvy-status--ok">{{.AlgorithmStats.PostQuantumServices}} post-quantum {{if eq .AlgorithmStats.PostQuantumServices 1}}service{{else}}services{{end}}</span>
-      {{- end}}
+      <h2 id="provider-distribution-title">Identity provider signals</h2>
+      <a class="uvy-button uvy-button--quiet uvy-button--small" href="./providers.html" hx-get="./snippets/providers.html" hx-target="#content" hx-push-url="./providers.html">Detection rules &amp; all {{.ProviderStats.TrackedProviderCount}} tracked &rarr;</a>
     </div>
-    <p>Observed across <strong>{{.AlgorithmStats.ServicesWithActiveKeys}}</strong> services with active keys in successful latest JWKS crawls (<strong>{{.AlgorithmStats.ActiveKeyCountFormatted}}</strong> active keys; {{.AlgorithmStats.RetiredKeyCountFormatted}} retired keys excluded). Because <strong>{{.AlgorithmStats.MultiFamilyServices}}</strong> services publish active keys from more than one family, service shares sum to more than 100%.</p>
-
-    <h3 class="alg-stats-subheading">Key families</h3>
-    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Active key family distribution" tabindex="0">
+    <p>Programmatic signals from response headers, OIDC discovery metadata, and endpoint URL patterns match <strong>{{.ProviderStats.IdentifiedServices}}</strong> of {{.TotalServices}} services (<strong>{{.ProviderStats.IdentifiedPercent}}</strong>). Providers with at least {{.ProviderStats.Threshold}} observed services are listed below and in the sidebar filter; select any provider to inspect crawl facts and matched services.</p>
+    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Identity provider signal distribution" tabindex="0">
       <table class="alg-stats-table uvy-table--comparison">
-        <caption class="sr-only">Distribution of active JWKS keys and services by cryptographic key family</caption>
+        <caption class="sr-only">Distribution of cataloged services by detected identity provider</caption>
         <thead>
           <tr>
-            <th scope="col">Key family</th>
+            <th scope="col">Provider</th>
             <th scope="col" class="alg-share-col">Services</th>
-            <th scope="col" class="num">Active keys</th>
+            <th scope="col">Primary algorithm</th>
           </tr>
         </thead>
         <tbody>
-          {{- range .AlgorithmStats.KeyFamilies}}
-          <tr{{if .IsPostQuantum}} class="alg-row-pqc"{{end}}>
-            <th scope="row">
-              <div class="alg-label-cell">
-                <span class="uvy-badge">{{.Code}}</span>
-                <span class="alg-label-text">{{.Label}}</span>
-              </div>
-              {{- if .Detail}}
-              <div class="alg-detail">{{.Detail}}</div>
-              {{- end}}
-            </th>
-            <td class="alg-share-cell">
-              <div class="alg-metric">
-                <span class="alg-metric-val">{{.ServiceCountFormatted}}</span>
-                <span class="alg-metric-pct">{{.ServicePercent}}</span>
-              </div>
-              <div class="alg-bar" aria-hidden="true">
-                <div class="alg-bar-fill{{if .IsPostQuantum}} alg-bar-fill--pqc{{end}}" style="width:{{.ServiceBarPct}}"></div>
-              </div>
-            </td>
-            <td class="num alg-keys-cell">
-              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
-              <span class="alg-metric-pct">{{.KeyPercent}}</span>
-            </td>
-          </tr>
-          {{- end}}
-        </tbody>
-      </table>
-    </div>
-
-    {{- if .AlgorithmStats.Algorithms}}
-    <h3 class="alg-stats-subheading">Declared algorithms</h3>
-    <div class="table-wrap alg-stats-table-wrap" role="region" aria-label="Active declared algorithm distribution" tabindex="0">
-      <table class="alg-stats-table uvy-table--comparison">
-        <caption class="sr-only">Distribution of active JWKS keys and services by declared alg field</caption>
-        <thead>
-          <tr>
-            <th scope="col">Algorithm</th>
-            <th scope="col" class="alg-share-col">Services</th>
-            <th scope="col" class="num">Active keys</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{- range .AlgorithmStats.Algorithms}}
+          {{- range .ProviderStats.FeaturedProviders}}
           <tr>
             <th scope="row">
-              {{- if .Code}}
-              <span class="uvy-badge">{{.Code}}</span>
-              {{- else}}
-              <span class="alg-label-text">{{.Label}}</span>
-              {{- end}}
-              {{- if .Detail}}
-              <div class="alg-detail">{{.Detail}}</div>
-              {{- end}}
+              <a class="provider-table-link" href="./provider-{{.ID | urlquery}}.html" hx-get="./snippets/provider-{{.ID | urlquery}}.html" hx-target="#content" hx-push-url="./provider-{{.ID | urlquery}}.html">
+                <img class="provider-icon" src="./providers/{{.IconFile}}" alt="" width="16" height="16">
+                <span class="provider-table-text">{{.Name}}</span>
+              </a>
+              <div class="alg-detail">{{.Category}}</div>
             </th>
             <td class="alg-share-cell">
               <div class="alg-metric">
@@ -110,118 +64,79 @@
                 <div class="alg-bar-fill" style="width:{{.ServiceBarPct}}"></div>
               </div>
             </td>
-            <td class="num alg-keys-cell">
-              <span class="alg-metric-val">{{.KeyCountFormatted}}</span>
-              <span class="alg-metric-pct">{{.KeyPercent}}</span>
-            </td>
+            <td class="provider-alg-cell"><code>{{.PrimaryAlgorithm}}</code></td>
           </tr>
           {{- end}}
+          <tr class="provider-row-other">
+            <th scope="row">
+              <span class="alg-label-text">Other / Unidentified</span>
+              {{- if gt .ProviderStats.LongTailProviderCount 0}}
+              <div class="alg-detail">Includes {{.ProviderStats.LongTailProviderCount}} long-tail tracked providers (&lt; {{.ProviderStats.Threshold}} services each) shown on individual service pages</div>
+              {{- else}}
+              <div class="alg-detail">Custom implementations or stripped signals</div>
+              {{- end}}
+            </th>
+            <td class="alg-share-cell">
+              <div class="alg-metric">
+                <span class="alg-metric-val">{{.ProviderStats.OtherServices}}</span>
+                <span class="alg-metric-pct">{{.ProviderStats.OtherPercent}}</span>
+              </div>
+              <div class="alg-bar" aria-hidden="true">
+                <div class="alg-bar-fill alg-bar-fill--muted" style="width:{{.ProviderStats.OtherBarPct}}"></div>
+              </div>
+            </td>
+            <td class="provider-alg-cell"><span class="uvy-unknown">—</span></td>
+          </tr>
         </tbody>
       </table>
     </div>
-    {{- end}}
+    <p class="uvy-hint provider-note">Signals are best-effort hints, not verified vendor ownership. Proxies can strip or inject headers, and services shown as Other may still use a listed platform.</p>
+  </section>
+  {{- end}}
 
-    <div class="pqc-callout">
-      {{- if eq .AlgorithmStats.PostQuantumKeys 0}}
-      <p><strong>No post-quantum algorithms observed.</strong> Every active public key in this snapshot uses a classical family (RSA, EC, or OKP), which does not provide post-quantum security regardless of key size.</p>
-      <p class="uvy-hint">For JOSE, <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener noreferrer">RFC 9964</a> defines the <code>AKP</code> key type and <code>ML-DSA-44</code>/<code>65</code>/<code>87</code> algorithms, while <a href="https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf" target="_blank" rel="noopener noreferrer">NIST IR 8547</a> targets deprecating quantum-vulnerable signatures after 2030 and disallowing them after 2035. An absence of published post-quantum JWKS keys reflects only public token-verification keys today and does not indicate whether a service has internal migration plans or post-quantum TLS support.</p>
-      {{- else}}
-      <p><strong>Post-quantum keys observed.</strong> {{.AlgorithmStats.PostQuantumServices}} {{if eq .AlgorithmStats.PostQuantumServices 1}}service publishes{{else}}services publish{{end}} {{.AlgorithmStats.PostQuantumKeys}} active post-quantum {{if eq .AlgorithmStats.PostQuantumKeys 1}}key{{else}}keys{{end}} (such as <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener noreferrer">RFC 9964</a> ML-DSA / <code>AKP</code> or SLH-DSA).</p>
-      {{- end}}
+  {{- if .AlgorithmStats.Available}}
+  <section class="uvy-panel" aria-labelledby="crypto-snapshot-title">
+    <div class="uvy-panel__header">
+      <h2 id="crypto-snapshot-title">Cryptographic key snapshot</h2>
+      <a class="uvy-button uvy-button--quiet uvy-button--small" href="./algorithms.html" hx-get="./snippets/algorithms.html" hx-target="#content" hx-push-url="./algorithms.html">Full algorithm &amp; curve breakdown &rarr;</a>
     </div>
+    <p>Across <strong>{{.AlgorithmStats.ServicesWithActiveKeys}}</strong> services with active keys in successful latest crawls (<strong>{{.AlgorithmStats.ActiveKeyCountFormatted}}</strong> active keys):</p>
+    <dl class="uvy-stats crypto-mini-stats">
+      <div>
+        <dt>NIST P-256 (at risk)</dt>
+        <dd>{{.AlgorithmStats.P256Services}} <span class="stat-sub">({{.AlgorithmStats.P256ServicePercent}})</span></dd>
+      </div>
+      <div>
+        <dt>All 256-bit ECC / OKP</dt>
+        <dd>{{.AlgorithmStats.ECC256Services}} <span class="stat-sub">({{.AlgorithmStats.ECC256ServicePercent}})</span></dd>
+      </div>
+      <div>
+        <dt>Post-quantum keys</dt>
+        <dd>{{.AlgorithmStats.PostQuantumKeys}}</dd>
+      </div>
+    </dl>
+    <p class="uvy-hint" style="margin-bottom:0">256-bit elliptic curves — especially NIST P-256 — face accelerated deprecation timelines (including Chrome's March 15, 2027 P-256 CA distrust deadline). See the <a href="./algorithms.html" hx-get="./snippets/algorithms.html" hx-target="#content" hx-push-url="./algorithms.html">Key algorithms</a> view for curve-by-curve and post-quantum details.</p>
   </section>
   {{- end}}
 
   <section class="uvy-panel" aria-labelledby="purpose-title">
     <div class="uvy-panel__header">
-      <h2 id="purpose-title">Catalog purpose</h2>
+      <h2 id="purpose-title">Catalog purpose &amp; endpoints</h2>
     </div>
-    <p>This site aggregates public key endpoints from well-known providers to simplify the discovery of cryptographic keys used in modern authentication systems.</p>
-    <ul class="purpose-list">
-      <li>
-        <strong>Simplification and comparison:</strong>
-        Quickly find and compare the implementation of JWKS endpoints across different providers.
-      </li>
-      <li>
-        <strong>Reference and research:</strong>
-        Use this catalog to understand how various popular services implement token validation and key distribution.
-      </li>
-      <li>
-        <strong>Community driven:</strong>
-        Contributions are welcome. Add or update entries for any public-facing, popular sites by submitting the relevant JWKS and OIDC configuration endpoints on <a href="https://github.com/UnitVectorY-Labs/jwks-catalog" target="_blank" rel="noopener noreferrer">GitHub</a>.
-      </li>
-    </ul>
-  </section>
-
-  <section class="uvy-panel" aria-labelledby="endpoints-guide-title">
-    <div class="uvy-panel__header">
-      <h2 id="endpoints-guide-title">Understanding the endpoints</h2>
-    </div>
-    <p>This catalog features three types of endpoints:</p>
+    <p>This site aggregates public key endpoints from well-known services to simplify discovery, comparison, and token-validation research. Contributions are welcome on <a href="https://github.com/UnitVectorY-Labs/jwks-catalog" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
     <dl class="endpoint-dl">
       <dt>OpenID Connect (OIDC) endpoints</dt>
       <dd>
-        OIDC endpoints provide configuration information as defined in the
-        <a href="https://openid.net/specs/openid-connect-discovery-1_0.html" target="_blank" rel="noopener noreferrer">OpenID Connect Discovery 1.0 specification</a>.
-        They are served at the standard path <code>/.well-known/openid-configuration</code> and offer a discovery mechanism for client applications to obtain necessary configuration data for authentication.
-        Not all services expose an OIDC configuration endpoint; some instead expose OAuth 2.0 authorization-server metadata, or only a JWKS endpoint.
+        Served at <code>/.well-known/openid-configuration</code> per <a href="https://openid.net/specs/openid-connect-discovery-1_0.html" target="_blank" rel="noopener noreferrer">OpenID Connect Discovery 1.0</a>, publishing issuer metadata and the service's JWKS URI.
       </dd>
-      <dt>OAuth 2.0 Authorization Server Metadata endpoints</dt>
+      <dt>OAuth 2.0 Authorization Server Metadata</dt>
       <dd>
-        OAuth 2.0 authorization server metadata endpoints, standardized in
-        <a href="https://datatracker.ietf.org/doc/html/rfc8414" target="_blank" rel="noopener noreferrer">RFC 8414</a>,
-        are served at the standard path <code>/.well-known/oauth-authorization-server</code> and publish authorization-server configuration such as authorization, token, and (when available) JWKS endpoints.
-        They provide OAuth 2.0 discovery independently of OpenID Connect.
+        Served at <code>/.well-known/oauth-authorization-server</code> per <a href="https://datatracker.ietf.org/doc/html/rfc8414" target="_blank" rel="noopener noreferrer">RFC 8414</a> for services that expose OAuth 2.0 discovery independently of OIDC.
       </dd>
       <dt>JWKS endpoints</dt>
       <dd>
-        JSON Web Key Set endpoints, standardized in
-        <a href="https://datatracker.ietf.org/doc/html/rfc7517" target="_blank" rel="noopener noreferrer">RFC 7517</a>,
-        allow clients to retrieve public keys used to verify the signatures of tokens (such as JWTs).
-        These keys are critical for ensuring token integrity and authenticity.
+        Public signing keys published as JSON Web Key Sets (<a href="https://datatracker.ietf.org/doc/html/rfc7517" target="_blank" rel="noopener noreferrer">RFC 7517</a>) used to verify token signatures.
       </dd>
     </dl>
-  </section>
-
-  <section class="uvy-panel" aria-labelledby="provider-signals-guide-title">
-    <div class="uvy-panel__header">
-      <h2 id="provider-signals-guide-title">Identity provider signals</h2>
-    </div>
-    <p>The catalog looks for distinctive response headers in crawled OIDC, OAuth metadata, and JWKS endpoints. The filter and service pages show matches for:</p>
-    <div class="table-wrap" role="region" aria-label="Identity provider header signals" tabindex="0">
-      <table class="provider-list-table">
-        <caption class="sr-only">Response headers used to identify identity provider signals</caption>
-        <thead>
-          <tr>
-            <th scope="col">Provider signal</th>
-            <th scope="col">Response header</th>
-            <th scope="col">Evidence source</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row"><span class="provider-table-name"><img class="provider-icon" src="./providers/okta.svg" alt="" width="16" height="16">Okta</span></th>
-            <td><code>X-Okta-Request-Id</code></td>
-            <td><a href="https://developer.okta.com/docs/reference/core-okta-api/#request-debugging" target="_blank" rel="noopener noreferrer">Okta request debugging</a></td>
-          </tr>
-          <tr>
-            <th scope="row"><span class="provider-table-name"><img class="provider-icon" src="./providers/auth0.svg" alt="" width="16" height="16">Auth0</span></th>
-            <td><code>X-Auth0-L</code>, <code>X-Auth0-RequestId</code></td>
-            <td><a href="https://auth.auth0.com/.well-known/openid-configuration" target="_blank" rel="noopener noreferrer">Auth0 discovery response</a></td>
-          </tr>
-          <tr>
-            <th scope="row"><span class="provider-table-name"><img class="provider-icon" src="./providers/salesforce.svg" alt="" width="16" height="16">Salesforce</span></th>
-            <td><code>X-Sfdc-Edge-Cache</code>, <code>X-Sfdc-Request-Id</code></td>
-            <td><a href="https://github.com/UnitVectorY-Labs/jwks-observer/pull/114" target="_blank" rel="noopener noreferrer">Observer header notes</a></td>
-          </tr>
-          <tr>
-            <th scope="row"><span class="provider-table-name"><img class="provider-icon" src="./providers/ping.svg" alt="" width="16" height="16">ForgeRock / Ping</span></th>
-            <td><code>X-ForgeRock-TransactionId</code></td>
-            <td><a href="https://docs.pingidentity.com/pingoneaic/tenants/audit-debug-logs-pull.html" target="_blank" rel="noopener noreferrer">Ping request tracing</a></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="uvy-hint provider-note">These are best-effort hints, not verified ownership. Salesforce headers identify its edge infrastructure, which also serves non-identity products; they do not establish that Salesforce provides the identity service. Proxies can add or remove headers, and a service shown as Other may still use one of these providers. A service can show more than one signal.</p>
   </section>
 </div>
