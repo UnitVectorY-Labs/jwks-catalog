@@ -583,3 +583,150 @@ func TestECC256DetectionAndCurveStats(t *testing.T) {
 		t.Fatalf("expected 3 curves (P-256, Ed25519, P-384), got %#v", stats.Curves)
 	}
 }
+
+func TestLoadProviderEvidenceRejectsInvalidJSON(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+	}{
+		{
+			name: "duplicate status key",
+			files: map[string]string{
+				"status.json":       `{"oidc":{"status_code":200,"status_code":503}}`,
+				"oidc-headers.json": `{}`,
+			},
+		},
+		{
+			name: "duplicate header",
+			files: map[string]string{
+				"status.json":       `{"oidc":{"status_code":200}}`,
+				"oidc-headers.json": `{"X-Auth0-L":"[present]","X-Auth0-L":"[present]"}`,
+			},
+		},
+		{
+			name: "invalid UTF-8 header",
+			files: map[string]string{
+				"status.json":       `{"oidc":{"status_code":200}}`,
+				"oidc-headers.json": "{\"X-Auth0-L\":\"\xff\"}",
+			},
+		},
+		{
+			name: "duplicate OIDC metadata key",
+			files: map[string]string{
+				"status.json": `{"oidc":{"status_code":200}}`,
+				"oidc.json":   `{"issuer":"https://example.com","issuer":"https://other.example"}`,
+			},
+		},
+		{
+			name: "invalid UTF-8 OIDC metadata",
+			files: map[string]string{
+				"status.json": `{"oidc":{"status_code":200}}`,
+				"oidc.json":   "{\"issuer\":\"\xff\"}",
+			},
+		},
+		{
+			name: "duplicate OAuth metadata key",
+			files: map[string]string{
+				"status.json":                     `{"oauth_authorization_server":{"status_code":200}}`,
+				"oauth-authorization-server.json": `{"issuer":"https://example.com","issuer":"https://other.example"}`,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "data", "example")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range tc.files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			service := Service{
+				Id:                          "example",
+				OpenIDConfiguration:         "https://example.com/oidc",
+				OAuthAuthorizationServerURI: "https://example.com/oauth",
+			}
+			if err := loadProviderEvidence(&service, root); err == nil {
+				t.Fatal("expected invalid JSON to be rejected")
+			}
+		})
+	}
+}
+
+func TestLoadKeyHistoryJSON(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "data", "example", "keys")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"valid.json":        `{"kid":"good","kty":"RSA","first_observed":"2024-01-02T00:00:00Z","last_observed":null}`,
+		"duplicate.json":    `{"kid":"bad","kid":"other","first_observed":"2024-01-02T00:00:00Z"}`,
+		"invalid-utf8.json": "{\"kid\":\"\xff\",\"kty\":\"RSA\",\"first_observed\":\"2024-01-02T00:00:00Z\"}",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	active, inactive, err := loadKeyHistory("example", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 1 || active[0].Kid != "good" || active[0].FirstObservedFormatted != "2024-01-02" || len(inactive) != 0 {
+		t.Fatalf("unexpected key history: active=%#v inactive=%#v", active, inactive)
+	}
+}
+
+func TestLoadProviderEvidenceMatchesStatusFieldExactly(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "data", "example")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"status.json":       `{"oidc":{"STATUS_CODE":200}}`,
+		"oidc-headers.json": `{"X-Auth0-L":"[present]"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := Service{Id: "example", OpenIDConfiguration: "https://example.com/oidc"}
+	if err := loadProviderEvidence(&service, root); err != nil {
+		t.Fatal(err)
+	}
+	if len(service.ProviderEvidence) != 0 {
+		t.Fatalf("unexpected evidence from mismatched status field: %#v", service.ProviderEvidence)
+	}
+}
+
+func TestLoadServiceKeyDataStrictStatusJSON(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status string
+	}{
+		{"mismatched field case", `{"jwks":{"STATUS_CODE":200}}`},
+		{"duplicate status key", `{"jwks":{"status_code":200,"status_code":200}}`},
+		{"invalid UTF-8", "{\"jwks\":{\"status_code\":200,\"note\":\"\xff\"}}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "data", "example")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(tc.status), 0644); err != nil {
+				t.Fatal(err)
+			}
+			kd, err := loadServiceKeyData("example", root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kd.jwksOK {
+				t.Fatalf("expected jwksOK=false for %s", tc.name)
+			}
+		})
+	}
+}
